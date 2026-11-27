@@ -1,8 +1,9 @@
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { cleanName, MAX_IMAGE_CHARS, MAX_TEXT_BYTES, parseOp, Refusal, type Clip } from "../src/model";
+import { cleanFileName, cleanMime, cleanName, MAX_FILE_BYTES, MAX_IMAGE_CHARS, MAX_TEXT_BYTES, parseFileFrame, parseOp, Refusal, type Clip } from "../src/model";
 import { isAllowedOrigin, normalizeCode, randomCode } from "../src/index";
-import { CLIP_TTL_MS, MAX_CLIPS, ROOM_TTL_MS } from "../src/room";
+import { MAX_TOTAL_BYTES } from "../src/budget";
+import { CLIP_TTL_MS, MAX_CLIPS, ROOM_TTL_MS, upgrade } from "../src/room";
 
 const ORIGIN = "http://localhost:8791";
 const BASE = "https://room.test";
@@ -65,6 +66,23 @@ async function connect(code: string, name?: string) {
   return c;
 }
 
+// A file message: a 4-byte length, the JSON head, then the file.
+function fileFrame(head: object, bytes: Uint8Array): ArrayBuffer {
+  const h = new TextEncoder().encode(JSON.stringify(head));
+  const out = new Uint8Array(4 + h.byteLength + bytes.byteLength);
+  new DataView(out.buffer).setUint32(0, h.byteLength);
+  out.set(h, 4);
+  out.set(bytes, 4 + h.byteLength);
+  return out.buffer;
+}
+// Bytes that aren't all the same, so a chunk in the wrong place would show.
+const pattern = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (i >> 12)) & 255);
+const download = (code: string, id: number, origin: string | null = ORIGIN) =>
+  SELF.fetch(`${BASE}/rooms/${code}/files/${id}`, { headers: origin ? { Origin: origin } : {} });
+const chunkRows = (code: string) =>
+  runInDurableObject(env.ROOMS.getByName(code), (_, state) => state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chunks").one().n);
+const budgetOf = () => env.BUDGET.getByName("all").total();
+
 const exists = async (code: string) => (await SELF.fetch(`${BASE}/rooms/${code}`, { headers: { Origin: ORIGIN } })).status === 200;
 
 // Make everything in a room look `ms` older.
@@ -118,6 +136,115 @@ describe("the model", () => {
     expect(parseOp('{"t":"clear"}')).toEqual({ t: "clear" });
     expect(parseOp("nope")).toBeNull();
     expect(parseOp('{"t":"what"}')).toBeNull();
+  });
+});
+
+describe("files", () => {
+  it("reads a file message, and refuses empty or oversized ones with their nonce", () => {
+    const op = parseFileFrame(fileFrame({ t: "file", nonce: "file-0001", name: "Report Q3.pdf", mime: "application/pdf" }, pattern(10)));
+    expect(op).toMatchObject({ t: "file", name: "Report Q3.pdf", mime: "application/pdf", nonce: "file-0001" });
+    expect(op!.bytes.byteLength).toBe(10);
+    const refused = (bytes: Uint8Array) => {
+      try {
+        parseFileFrame(fileFrame({ t: "file", nonce: "file-0002", name: "x" }, bytes));
+      } catch (e) {
+        return e as Refusal;
+      }
+      return null;
+    };
+    expect(refused(new Uint8Array(0))).toMatchObject({ message: "That file is empty.", nonce: "file-0002" });
+    expect(refused(new Uint8Array(MAX_FILE_BYTES + 1))!.message).toMatch(/up to 20 MB/);
+    expect(parseFileFrame(new Uint8Array([0, 0, 0, 99, 1, 2]).buffer)).toBeNull();
+    expect(parseFileFrame(fileFrame({ t: "text" }, pattern(3)))).toBeNull();
+  });
+
+  it("cleans file names and types", () => {
+    expect(cleanFileName("../../etc/passwd")).toBe(".. .. etc passwd");
+    expect(cleanFileName("a\u0000b.txt")).toBe("a b.txt");
+    expect(cleanFileName("...")).toBe("file");
+    expect(cleanFileName(42)).toBe("file");
+    expect(cleanMime("Text/HTML")).toBe("text/html");
+    expect(cleanMime("not a type")).toBe("application/octet-stream");
+  });
+
+  it("tells every device about a file, and serves it whole as a download", async () => {
+    const code = await createRoom();
+    const a = await connect(code, "Mac");
+    const b = await connect(code, "iPhone");
+    await a.synced();
+    await b.synced();
+    const bytes = pattern(2.5 * 1024 * 1024); // three rows
+    a.ws.send(fileFrame({ t: "file", nonce: "file-0003", name: "Photos 2026.zip", mime: "application/zip" }, bytes));
+    const clip = (await b.next("clip")).clip!;
+    expect(clip).toMatchObject({ kind: "file", name: "Photos 2026.zip", mime: "application/zip", size: bytes.byteLength, by: "Mac", nonce: "file-0003" });
+    expect(await chunkRows(code)).toBe(3);
+
+    const res = await download(code, clip.id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(res.headers.get("Content-Disposition")).toBe(`attachment; filename="Photos 2026.zip"; filename*=UTF-8''Photos%202026.zip`);
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+
+    expect((await download(code, clip.id, null)).status).toBe(403);
+    expect((await download(code, clip.id, "https://evil.example")).status).toBe(403);
+    expect((await download(code, clip.id + 99)).status).toBe(404);
+  });
+
+  it("keeps a file sent again after a dropped connection once", async () => {
+    const code = await createRoom();
+    const a = await connect(code);
+    await a.synced();
+    const frame = fileFrame({ t: "file", nonce: "file-0004", name: "a.bin" }, pattern(1500));
+    a.ws.send(frame);
+    const first = (await a.next("clip")).clip!;
+    a.ws.send(frame);
+    expect((await a.next("clip")).clip!.id).toBe(first.id);
+    expect(await chunkRows(code)).toBe(1);
+  });
+
+  it("deletes a file's rows with it, and counts what's left in the budget", async () => {
+    const code = await createRoom();
+    const a = await connect(code);
+    await a.synced();
+    const before = await budgetOf();
+    a.ws.send(fileFrame({ t: "file", nonce: "file-0005", name: "a.bin" }, pattern(3000)));
+    const clip = (await a.next("clip")).clip!;
+    expect(await budgetOf()).toBe(before + 3000);
+    a.send({ t: "delete", id: clip.id });
+    await a.next("deleted");
+    expect(await chunkRows(code)).toBe(0);
+    expect(await budgetOf()).toBe(before);
+    expect((await download(code, clip.id)).status).toBe(404);
+  });
+
+  it("turns a file away when Clipboard as a whole is full", async () => {
+    const code = await createRoom();
+    const a = await connect(code);
+    await a.synced();
+    const budget = env.BUDGET.getByName("all");
+    await budget.record("FULLUP", MAX_TOTAL_BYTES - (await budgetOf()) - 1000);
+    a.ws.send(fileFrame({ t: "file", nonce: "file-0006", name: "big.bin" }, pattern(2000)));
+    expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/out of space/), nonce: "file-0006" });
+    expect(await chunkRows(code)).toBe(0);
+    a.ws.send(fileFrame({ t: "file", nonce: "file-0007", name: "small.bin" }, pattern(500)));
+    expect((await a.next("clip")).clip).toMatchObject({ name: "small.bin" });
+    await budget.record("FULLUP", 0);
+  });
+
+  it("brings a room made before files up to date", async () => {
+    await runInDurableObject(env.ROOMS.getByName("OLDRM3"), async (_, state) => {
+      state.storage.sql.exec(`CREATE TABLE clips (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, body TEXT NOT NULL, mime TEXT, w INTEGER, h INTEGER,
+        by TEXT NOT NULL, src TEXT NOT NULL, at INTEGER NOT NULL, size INTEGER NOT NULL, nonce TEXT UNIQUE)`);
+      state.storage.sql.exec("INSERT INTO clips (kind, body, by, src, at, size) VALUES ('text', 'kept', 'Mac', 'x', 1, 4)");
+      await state.storage.put("meta", { code: "OLDRM3", created: 1, used: 1 });
+      expect(await upgrade(state.storage)).toMatchObject({ code: "OLDRM3", v: 2 });
+      state.storage.sql.exec("INSERT INTO clips (kind, body, name, by, src, at, size) VALUES ('file', '', 'a.txt', 'Mac', 'x', 2, 1)");
+      state.storage.sql.exec("INSERT INTO chunks (clip, seq, data) VALUES (2, 0, ?)", new Uint8Array([1]).buffer);
+      expect(state.storage.sql.exec("SELECT body FROM clips WHERE id = 1").one().body).toBe("kept");
+      expect(await upgrade(state.storage)).toMatchObject({ v: 2 }); // and again is a no-op
+    });
   });
 });
 

@@ -4,17 +4,20 @@
 //   POST /rooms             make a room; answers 201 {"code": "3AC9XK"}
 //   GET  /rooms/:code       {code, devices, full}, or 404
 //   GET  /rooms/:code/ws    the room's WebSocket (Upgrade: websocket)
+//   GET  /rooms/:code/files/:id   a file clip's bytes, as a download
 //   GET  /health            "ok"
 //
 // Only the pages in ALLOWED_ORIGINS, and localhost, may use the room routes.
 
 import { CODE_ALPHABET, CODE_LENGTH } from "./model";
+import { Budget } from "./budget";
 import { Room } from "./room";
 
-export { Room };
+export { Budget, Room };
 
 export interface Env {
   ROOMS: DurableObjectNamespace<Room>;
+  BUDGET: DurableObjectNamespace<Budget>;
   ALLOWED_ORIGINS: string;
   CREATE_LIMIT?: RateLimit;
   OPEN_LIMIT?: RateLimit;
@@ -115,6 +118,21 @@ export default {
       const code = normalizeCode(ws[1]);
       if (!code) return new Response("no such room", { status: 404 });
       return env.ROOMS.getByName(code).fetch(request);
+    }
+
+    const file = url.pathname.match(/^\/rooms\/([^/]+)\/files\/(\d{1,15})$/);
+    if (file) {
+      if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) return json({ error: "origin not allowed" }, 403);
+      const h = cors(origin!);
+      if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { Allow: "GET", ...h });
+      if (!(await within(env.OPEN_LIMIT, request))) return json({ error: "Too many tries - wait a minute." }, 429, { "Retry-After": "60", ...h });
+      const code = normalizeCode(file[1]);
+      if (!code) return json({ error: "no such room" }, 404, h);
+      const res = await env.ROOMS.getByName(code).fetch(new Request(`https://room/files/${file[2]}`));
+      const out = new Response(res.body, res);
+      for (const [k, v] of Object.entries(h)) out.headers.set(k, v);
+      out.headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Disposition");
+      return out;
     }
 
     return new Response("not found", { status: 404 });

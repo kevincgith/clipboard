@@ -24,9 +24,63 @@ export const DEFAULT_NAME = "Someone";
 const NONCE_RE = /^[A-Za-z0-9_-]{8,40}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
+// A file clip: any file up to this size, sent as one binary message (under
+// the 32 MiB a Durable Object can receive) and kept in 1 MiB rows (under
+// its 8 MB row limit).
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+export const CHUNK_BYTES = 1024 * 1024;
+const MAX_FILE_HEAD = 2048;
+export const MAX_FILE_NAME = 200;
+
 export type Clip =
   | { id: number; kind: "text"; text: string; by: string; from: string; at: number; nonce?: string }
-  | { id: number; kind: "image"; mime: ImageType; data: string; w: number; h: number; by: string; from: string; at: number; nonce?: string };
+  | { id: number; kind: "image"; mime: ImageType; data: string; w: number; h: number; by: string; from: string; at: number; nonce?: string }
+  | { id: number; kind: "file"; name: string; mime: string; size: number; by: string; from: string; at: number; nonce?: string };
+
+// A file's name with no control characters or path separators, cut to
+// MAX_FILE_NAME; "file" if nothing is left.
+export function cleanFileName(s: unknown): string {
+  if (typeof s !== "string") return "file";
+  const name = [...s.replace(/[\p{Cc}\p{Cf}/\\]/gu, " ").replace(/\s+/g, " ").trim()].slice(0, MAX_FILE_NAME).join("").trim();
+  return name.replace(/^\.+$/, "") || "file";
+}
+
+// A media type as the browser gave it, if it looks like one; otherwise
+// application/octet-stream. Only ever shown, never served as.
+export function cleanMime(s: unknown): string {
+  return typeof s === "string" && s.length <= 100 && /^[a-z0-9][\w.+-]*\/[\w.+-]+$/i.test(s) ? s.toLowerCase() : "application/octet-stream";
+}
+
+export interface FileOp {
+  t: "file";
+  name: string;
+  mime: string;
+  nonce?: string;
+  bytes: Uint8Array;
+}
+
+// A binary message from a page: a file. It is a 4-byte length (big-endian),
+// that many bytes of JSON {t: "file", nonce, name, mime}, then the file.
+// Null if it isn't one at all; throws a Refusal (with the nonce, when it
+// could be read) for one that's too big or empty.
+export function parseFileFrame(frame: ArrayBuffer): FileOp | null {
+  if (frame.byteLength < 4) return null;
+  const headLen = new DataView(frame).getUint32(0);
+  if (headLen < 2 || headLen > MAX_FILE_HEAD || 4 + headLen > frame.byteLength) return null;
+  let head: Record<string, unknown>;
+  try {
+    head = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(new Uint8Array(frame, 4, headLen)));
+  } catch {
+    return null;
+  }
+  if (!head || typeof head !== "object" || head.t !== "file") return null;
+  const nonce = nonceOf(head.nonce);
+  const bytes = new Uint8Array(frame, 4 + headLen);
+  if (bytes.byteLength === 0) throw new Refusal("That file is empty.", nonce);
+  if (bytes.byteLength > MAX_FILE_BYTES) throw new Refusal(`Files can be up to ${MAX_FILE_BYTES / 1024 / 1024} MB.`, nonce);
+  return { t: "file", name: cleanFileName(head.name), mime: cleanMime(head.mime), nonce, bytes };
+}
+
 
 export type Op =
   | { t: "text"; text: string; nonce?: string }
@@ -35,8 +89,13 @@ export type Op =
   | { t: "clear" }
   | { t: "name"; name: string };
 
-// A change that can't be made; its message is shown to the person.
-export class Refusal extends Error {}
+// A change that can't be made; its message is shown to the person. `nonce`:
+// the refused clip's, when known, so the page can stop waiting for it.
+export class Refusal extends Error {
+  constructor(message: string, readonly nonce?: string) {
+    super(message);
+  }
+}
 
 // A name with no control characters, runs of spaces, or angle brackets, cut
 // to MAX_NAME; "" if nothing is left.

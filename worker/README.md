@@ -6,8 +6,9 @@ to it, accepted with the Hibernation API, so a quiet room costs nothing while it
 Workers free plan. Built the same way as `marksix-pool`.
 
 ```
-src/index.ts   routes: make a room, look one up, open its WebSocket; the Origin check; rate limits
-src/room.ts    Room, the Durable Object: stores each clip, sends it to everyone, expiry
+src/index.ts   routes: make a room, look one up, open its WebSocket, download a file; the Origin check; rate limits
+src/room.ts    Room, the Durable Object: stores each clip, sends it to everyone, serves files, expiry
+src/budget.ts  Budget, one Durable Object: how much all rooms hold together, so Clipboard stays under 3 GB
 src/model.ts   what a page may send, and the checks on it (pure)
 test/          tests run inside the Workers runtime against the real Durable Object
 ```
@@ -32,19 +33,29 @@ consistent and has no sockets; polling a database wouldn't be instant.)
   - `{"t":"text","nonce","text"}` text, up to 256 KB of UTF-8.
   - `{"t":"image","nonce","mime","w","h","data"}` an image: PNG, JPEG, WebP or GIF, base64, up to
     900,000 characters (so the message stays under 1 MiB). Its first bytes must match `mime`.
+  - A file, as a **binary** message: a 4-byte big-endian length, that many bytes of JSON
+    `{"t":"file","nonce","name","mime"}`, then the file itself (1 byte to 20 MB). The room keeps it in
+    1 MiB rows (a row can be at most 8 MB; a message the room receives at most 32 MiB) and sends
+    everyone a `file` clip, without the bytes.
   - `{"t":"delete","id"}` and `{"t":"clear"}`.
-- Every device, the sender included, then gets `{"t":"clip","clip":{id, kind, text | mime+data+w+h, by,
-  from, at, nonce}}`, `{"t":"deleted","ids"}`, `{"t":"cleared"}`, or `{"t":"peers","peers"}`. `nonce`
+- Every device, the sender included, then gets `{"t":"clip","clip":{id, kind, text | mime+data+w+h |
+  name+mime+size, by, from, at, nonce}}`, `{"t":"deleted","ids"}`, `{"t":"cleared"}`, or `{"t":"peers","peers"}`. `nonce`
   is the sender's own id for a clip: a clip sent again with the same nonce (after a dropped connection)
   isn't added twice, its sender just gets it back. Put `nonce` before the text in the JSON.
 - A message that can't be taken (empty, too big, not an image, over the rate) is answered
   `{"t":"error","message","nonce?"}`; malformed ones are too, and the socket stays open.
   `{"t":"ping"}` is answered `{"t":"pong"}` without waking the room.
+- `GET /rooms/<CODE>/files/<id>` (from an allowed page) is a file's bytes, streamed from its rows, always as
+  `application/octet-stream` with `Content-Disposition: attachment` and `nosniff`, so nothing uploaded can
+  run on this domain.
 - There are no accounts: anyone with the code may read and delete anything in the room.
 - Only pages in `ALLOWED_ORIGINS` (and localhost) may use it. Per address, 10 rooms a minute may be made
   and 30 lookups or connections a minute opened; each connection may send bursts of 20, then 3 a
   second. Up to 20 connections per room.
-- A room keeps its newest 30 clips, 12 MB in all. A clip is deleted 24 hours after it was posted; a room
+- A room keeps its newest 30 clips, 500 MB in all. All rooms together keep to 3 GB (`src/budget.ts`): the
+  account's 5 GB of Durable Object storage on the free plan is shared with marksix-pool and the MJ worker,
+  and filling it would stop them saving too. A file that would go over is refused ("Clipboard is out of
+  space right now"). A clip is deleted 24 hours after it was posted; a room
   with no clips left, 30 days after it was last opened or posted to (never while someone has it open).
 
 ## Local development

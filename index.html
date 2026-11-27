@@ -222,6 +222,10 @@
   .clip .picbtn { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: var(--r-md); max-width: 100%; }
   .clip img.pic { display: block; max-width: 100%; max-height: 380px; width: auto; height: auto; border-radius: var(--r-md); background: repeating-conic-gradient(var(--bg) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px; }
   .clip .foot { margin-top: 8px; font-size: var(--fs-xs); color: var(--faint); }
+  .clip .file { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--bg); border-radius: var(--r-md); }
+  .clip .file svg.i { width: 26px; height: 26px; color: var(--accent); stroke-width: 1.6; }
+  .clip .file b { display: block; font-weight: 600; word-break: break-word; overflow-wrap: anywhere; }
+  .clip .file span { font-size: var(--fs-xs); color: var(--muted); }
   .empty { text-align: center; padding: 34px 20px; color: var(--muted); border: 1.5px dashed var(--border); border-radius: var(--r-lg); }
   .empty svg.i { width: 30px; height: 30px; color: var(--faint); stroke-width: 1.6; margin-bottom: 8px; }
   .empty b { display: block; color: var(--text); margin-bottom: 4px; }
@@ -320,8 +324,8 @@
       <textarea id="text" rows="3" placeholder="Type or paste here" aria-label="Text to send" spellcheck="false"></textarea>
       <div class="bar">
         <button class="icon" id="pasteBtn" type="button" title="Send what's on your clipboard" hidden></button>
-        <label class="icon" for="fileInput" id="imageBtn" title="Send an image"></label>
-        <input type="file" id="fileInput" class="file-input" accept="image/*">
+        <label class="icon" for="fileInput" id="attachBtn" title="Send a photo or file (up to 20 MB)"></label>
+        <input type="file" id="fileInput" class="file-input">
         <span class="grow"></span>
         <span class="hint" id="sendHint"></span>
         <button class="btn" id="sendBtn" type="button" disabled></button>
@@ -373,6 +377,7 @@
   const MAX_TEXT_BYTES = 256 * 1024, MAX_IMAGE_CHARS = 900000;
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
   const MAX_IMAGE_SIDE = 2560;
+  let maxFileBytes = 20 * 1024 * 1024; // the server says, on connecting
   const FOLD_CHARS = 1000, FOLD_LINES = 10;
   const SITE = "app.kevinlhc.com/clipboard";
 
@@ -397,6 +402,8 @@
     tablet: '<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
     invite: '<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
+    attach: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
+    file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
     inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
   };
   function icon(name) {
@@ -593,6 +600,7 @@
   function onMessage(r, ws, msg) {
     switch (msg.t) {
       case "room":
+        if (Number.isSafeInteger(msg.maxFile)) maxFileBytes = msg.maxFile;
         r.me = msg.you;
         r.mine.add(msg.you);
         store.set(MINE_KEY + r.code, [...r.mine].slice(-40)); // so this device's clips still say "You" next visit
@@ -605,7 +613,7 @@
         r.status = "live";
         // Whatever was waiting to go (or went just as the line dropped: the
         // server keeps each clip once, by its nonce).
-        for (const op of r.outbox.values()) { try { ws.send(JSON.stringify(op)); } catch {} }
+        for (const op of r.outbox.values()) { try { ws.send(wire(op)); } catch {} }
         break;
       }
       case "clip": {
@@ -697,6 +705,8 @@
   window.addEventListener("online", checkNow);
   window.addEventListener("pageshow", e => { if (e.persisted) checkNow(); });
 
+  // What goes over the line for `op`: JSON, or a file's binary message.
+  const wire = op => op.t === "file" ? op.frame : JSON.stringify(op);
   // Send to the room. A clip (with a nonce) waits in the outbox until the
   // server sends it back, and goes again after a reconnect; anything else is
   // sent only if the line is up (`quiet`: say nothing if it isn't).
@@ -705,7 +715,7 @@
     if (!r) return false;
     if (op.nonce) r.outbox.set(op.nonce, op);
     const up = r.ws && r.ws.readyState === WebSocket.OPEN && r.status === "live";
-    if (up) { try { r.ws.send(JSON.stringify(op)); } catch {} }
+    if (up) { try { r.ws.send(wire(op)); } catch {} }
     else if (!op.nonce && !quiet) toast("Not connected. Reconnecting...");
     if (op.nonce) render();
     return up || !!op.nonce;
@@ -729,6 +739,44 @@
       toast(e && e.message ? e.message : "That image couldn't be read.");
     }
   }
+  // Any file: sent whole as one binary message (a 4-byte length, a JSON head
+  // with its name, then the file); the room keeps it, and the other devices
+  // download it when someone taps Download.
+  const isShownImage = f => IMAGE_TYPES.includes(f.type);
+  async function sendFile(file) {
+    if (!room) return;
+    if (!file.size) return toast("That file is empty.");
+    if (file.size > maxFileBytes) return toast(`That file is over the ${Math.round(maxFileBytes / 1024 / 1024)} MB limit.`);
+    const op = { t: "file", nonce: nonce(), name: file.name || "file", mime: file.type || "", size: file.size };
+    let bytes;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return toast("That file couldn't be read."); }
+    const head = new TextEncoder().encode(JSON.stringify({ t: "file", nonce: op.nonce, name: op.name, mime: op.mime }));
+    const frame = new Uint8Array(4 + head.byteLength + bytes.byteLength);
+    new DataView(frame.buffer).setUint32(0, head.byteLength);
+    frame.set(head, 4);
+    frame.set(bytes, 4 + head.byteLength);
+    op.frame = frame.buffer;
+    send(op);
+  }
+  // A picked, pasted or dropped file: a picture is shown in the room (and
+  // made smaller if need be); anything else goes as a file.
+  const sendAny = f => isShownImage(f) ? sendImage(f) : sendFile(f);
+  // How far a file still on its way has got.
+  function sendingText(op) {
+    const r = room;
+    if (!r || !r.ws || r.status !== "live") return "waiting to send";
+    const left = r.ws.bufferedAmount;
+    return left > 0 ? `sending ${Math.round(100 * Math.min(1, Math.max(0, 1 - left / op.size)))}%` : "saving...";
+  }
+  setInterval(() => {
+    if (!room) return;
+    for (const op of room.outbox.values()) {
+      if (op.t !== "file") continue;
+      const w = clipEls.get("p" + op.nonce)?.querySelector(".when");
+      if (w) w.textContent = sendingText(op);
+    }
+  }, 300);
+
   const blobToBase64 = blob => new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onload = () => resolve(String(fr.result).split(",")[1] || "");
@@ -776,8 +824,8 @@
     if (!room || $("ask").open || room.status === "gone") return;
     const dt = e.clipboardData;
     if (!dt) return;
-    const file = [...dt.files].find(f => f.type.startsWith("image/"));
-    if (file) { e.preventDefault(); sendImage(file); return; }
+    const file = dt.files[0];
+    if (file) { e.preventDefault(); sendAny(file); return; }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const text = dt.getData("text/plain");
     if (text) { e.preventDefault(); if (sendText(text)) sentToast(); }
@@ -798,7 +846,7 @@
   $("fileInput").onchange = e => {
     const f = e.target.files[0];
     e.target.value = "";
-    if (f) sendImage(f);
+    if (f) sendAny(f);
   };
   // Read the clipboard (the browser may ask first) and send what's on it.
   const canReadClipboard = !!(navigator.clipboard && (navigator.clipboard.read || navigator.clipboard.readText));
@@ -826,7 +874,7 @@
       toast("The browser didn't let the page read the clipboard. Paste into the box instead.");
     }
   };
-  // Drag an image onto the page.
+  // Drag a picture or file onto the page.
   const dropEl = $("drop");
   let dragDepth = 0;
   const dragsFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
@@ -839,9 +887,46 @@
     e.preventDefault();
     dragDepth = 0;
     dropEl.hidden = true;
-    const f = [...e.dataTransfer.files].find(f => f.type.startsWith("image/"));
-    if (f) sendImage(f); else toast("Only images can be dropped here.");
+    const files = [...e.dataTransfer.files];
+    if (files.length > 1) toast("One at a time: sending the first.");
+    if (files[0]) sendAny(files[0]);
   });
+
+  // ---------- downloading a file ----------
+  // Fetched (the server only answers this page), then handed to the browser
+  // to save under its own name.
+  async function downloadFile(c, btn) {
+    const label = pct => iconLabel(btn, "download", pct == null ? "Download" : `${pct}%`);
+    btn.disabled = true;
+    label(0);
+    try {
+      const res = await fetch(`${API}/rooms/${room.code}/files/${c.id}`);
+      if (res.status === 404) throw new Error("That file is gone: it was deleted, or it's over a day old.");
+      if (!res.ok || !res.body) throw new Error("Couldn't download it. Try again.");
+      const reader = res.body.getReader(), parts = [];
+      let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        got += value.byteLength;
+        label(Math.min(99, Math.round(100 * got / c.size)));
+      }
+      if (got !== c.size) throw new Error("The download was cut short. Try again.");
+      const url = URL.createObjectURL(new Blob(parts, { type: c.mime || "application/octet-stream" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: c.name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      toast(e instanceof Error && e.message && !/fetch/i.test(e.message) ? e.message : "Couldn't download it. Check your connection.");
+    } finally {
+      btn.disabled = false;
+      label(null);
+    }
+  }
+  const fileType = c => { const ext = c.name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1]; return ext ? ext.toUpperCase() + " file" : "File"; };
 
   // ---------- copying ----------
   const dataUrl = c => `data:${c.mime};base64,${c.data}`;
@@ -927,7 +1012,7 @@
     const meta = el("div", "meta");
     const mine = pending || room.mine.has(c.from);
     meta.append(icon(deviceIcon(pending ? myName() : c.by)), el("b", "", mine ? "You" : c.by), el("span", "sep", "·"));
-    const when = el("span", "when", pending ? "sending..." : ago(c.at));
+    const when = el("span", "when", pending ? (c.kind === "file" ? sendingText(c) : "sending...") : ago(c.at));
     if (!pending) { when.dataset.at = c.at; when.title = fullTime(c.at); }
     meta.append(when);
     const acts = el("div", "acts");
@@ -948,6 +1033,11 @@
       pic.onclick = () => { $("viewerImg").src = img.src; $("viewer").showModal(); };
       body.append(pic);
       card.append(el("div", "foot", `${c.w} × ${c.h} · ${fmtBytes(Math.floor(c.data.length * 3 / 4))}`));
+    } else if (c.kind === "file") {
+      const box = el("div", "file"), info = el("div", "grow");
+      info.append(el("b", "", c.name), el("span", "", `${fmtBytes(c.size)} · ${fileType(c)}`));
+      box.append(icon("file"), info);
+      body.append(box);
     } else {
       const url = httpUrl(c.text);
       const code = !url && looksLikeCode(c.text);
@@ -979,7 +1069,7 @@
       save.setAttribute("aria-label", "Save the image");
       save.append(icon("download"));
       acts.append(save);
-    } else if (httpUrl(c.text)) {
+    } else if (c.kind === "text" && httpUrl(c.text)) {
       const open = el("a", "icon");
       open.href = httpUrl(c.text); open.target = "_blank"; open.rel = "noopener noreferrer";
       open.title = "Open the link";
@@ -988,6 +1078,14 @@
       acts.append(open);
     }
     acts.append(iconButton("trash", "Delete for everyone in the room", () => send({ t: "delete", id: c.id }), "icon warn"));
+    if (c.kind === "file") {
+      const dl = el("button", "ghost small copy");
+      dl.type = "button";
+      iconLabel(dl, "download", "Download");
+      dl.onclick = () => downloadFile(c, dl);
+      acts.append(dl);
+      return card;
+    }
     const copy = el("button", "ghost small copy");
     copy.type = "button";
     iconLabel(copy, "copy", "Copy");
@@ -1048,7 +1146,7 @@
 
     // the clips, newest first: ones still sending on top
     const want = [];
-    for (const op of [...r.outbox.values()].reverse()) want.push(["p" + op.nonce, op.t === "text" ? { kind: "text", text: op.text } : { kind: "image", ...op }, true]);
+    for (const op of [...r.outbox.values()].reverse()) want.push(["p" + op.nonce, op.t === "text" ? { kind: "text", text: op.text } : { ...op, kind: op.t }, true]);
     for (const c of [...r.clips.values()].sort((a, b) => b.id - a.id)) want.push(["c" + c.id, c, false]);
     const keep = new Set(want.map(w => w[0]));
     for (const [k, e] of clipEls) if (!keep.has(k)) { e.remove(); clipEls.delete(k); }
@@ -1069,7 +1167,7 @@
     const showEmpty = gone || (!want.length && r.status === "live");
     emptyEl.hidden = !showEmpty;
     if (showEmpty) {
-      const howTo = hasKeyboard ? `Press ${MOD} V anywhere on this page, or type above.` : "Tap Paste to send what's on your clipboard, or type above.";
+      const howTo = hasKeyboard ? `Press ${MOD} V anywhere on this page, type above, or drop a file here.` : "Tap Paste to send what's on your clipboard, type above, or attach a photo or file.";
       emptyEl.replaceChildren(icon("inbox"),
         el("b", "", gone ? "This room is gone" : "Nothing here yet"),
         el("p", "", gone ? "Rooms are removed 30 days after they were last used. Go back and open a new one." : `${howTo} It shows up on every device in the room at once.`));
@@ -1086,8 +1184,8 @@
   iconLabel($("sendBtn"), "send", "Send");
   iconLabel($("clearBtn"), "trash", "Clear all");
   iconLabel($("pasteBtn"), "paste", "Paste");
-  iconLabel($("imageBtn"), "image", "Image");
-  iconLabel($("dropInner"), "image", "Drop the image to send it");
+  iconLabel($("attachBtn"), "attach", "Attach");
+  iconLabel($("dropInner"), "attach", "Drop to send it");
   if (hasKeyboard) {
     $("sendHint").append(el("kbd", "", MOD), " ", el("kbd", "", "Enter"));
     const tip = $("tip");

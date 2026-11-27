@@ -9,10 +9,17 @@
   // makes the DNS record and certificate on the first deploy).
   "routes": [{ "pattern": "clipboard-api.kevinlhc.com", "custom_domain": true }],
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      // One object, "all": how much every room together holds (src/budget.ts).
+      { "name": "BUDGET", "class_name": "Budget" }
+    ]
   },
   // SQLite-backed Durable Objects are the ones the Workers free plan offers.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["Budget"] }
+  ],
   // Per address: rooms made, and codes looked up / connected to. (The ids
   // only need to be unique within the account: the MJ worker uses 1001-1004,
   // marksix-pool 2001-2002.)
