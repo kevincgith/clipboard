@@ -1,0 +1,20 @@
+{
+  "name": "clipboard-room",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Rooms for Clipboard: a Cloudflare Worker with one Durable Object per room.",
+  "scripts": {
+    "dev": "wrangler dev --port 8788",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.4.0",
+    "@cloudflare/workers-types": "5.20261008.1",
+    "typescript": "~6.0.2",
+    "vitest": "^4.1.10",
+    "wrangler": "4.149.0"
+  }
+}

@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clipboard</title>
+<meta name="description" content="Open a room on one device, join it on another, and anything you paste shows up on both.">
+<!-- Only this page's own files, inline images, and the room server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src https://clipboard-api.kevinlhc.com wss://clipboard-api.kevinlhc.com http://localhost:8788 ws://localhost:8788 http://127.0.0.1:8788 ws://127.0.0.1:8788; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#1b1f24">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Clipboard">
+<meta property="og:title" content="Clipboard">
+<meta property="og:description" content="Paste on one device, see it on the other. Open a room, share the code, and every clip shows up on every device in the room at once.">
+<meta property="og:url" content="https://app.kevinlhc.com/clipboard/">
+<style>
+  /* ==========================================================================
+     Design language (shared with the other apps at app.kevinlhc.com):
+     - Surfaces: page (--bg) > card (--card, --r-lg) > panel (inset --bg, --r-md).
+     - Text: --fs-md body, --fs-sm secondary (muted), --fs-xs captions.
+     - Controls: one height (--h-md, or --h-sm for .small), one radius (--r-md).
+       A card has at most one filled .btn (its main action); the rest are
+       .ghost, destructive ones .danger, quiet ones .link.
+     - Colour means one thing each: accent = selected / focused / new;
+       hit = live / done; warn = destructive or an error; wait = in progress.
+     ========================================================================== */
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --text: #1b1f24;
+    --muted: #616a76;
+    --border: #e2e5e9;
+    --accent: #4f46e5;
+    --accent-soft: #eceafd;
+    --primary: #1b1f24;
+    --primary-ink: #ffffff;
+    --hit: #1f9d55;
+    --hit-soft: #e6f6ec;
+    --warn: #c2410c;
+    --wait: #d98200;
+    --shadow: 0 1px 3px rgba(20,25,35,.08), 0 1px 2px rgba(20,25,35,.05);
+    --shadow-pop: 0 20px 60px rgba(0,0,0,.35);
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang HK", "Microsoft JhengHei", sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+    --r-sm: 6px;
+    --r-md: 10px;
+    --r-lg: 14px;
+    --r-pill: 999px;
+
+    --fs-xs: .75rem;
+    --fs-sm: .85rem;
+    --fs-md: 1rem;
+    --fs-lg: 1.125rem;
+    --fs-xl: 1.5rem;
+
+    --h-sm: 2.25rem;
+    --h-md: 2.75rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121418;
+      --card: #1b1e24;
+      --text: #eef0f3;
+      --muted: #9aa3ae;
+      --border: #2c3139;
+      --accent: #8b83ff;
+      --accent-soft: #29274a;
+      --primary: #eef0f3;
+      --primary-ink: #121418;
+      --hit: #3ecf7a;
+      --hit-soft: #183229;
+      --warn: #fb923c;
+      --wait: #f2a53c;
+      --shadow: 0 1px 3px rgba(0,0,0,.45);
+    }
+  }
+
+  /* ---------- base ---------- */
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: var(--fs-md)/1.45 var(--sans);
+  }
+  main { max-width: 720px; margin: 0 auto; padding: 16px 16px 48px; }
+  header.top { display: flex; align-items: center; gap: 10px; margin: 4px 0 16px; }
+  header.top img { width: 32px; height: 32px; }
+  header.top h1 { font-size: var(--fs-xl); margin: 0; letter-spacing: -.01em; }
+  header.top .spacer { flex: 1; }
+  .card { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 18px; margin-bottom: 14px; }
+  .card h2 { font-size: var(--fs-lg); margin: 0 0 6px; }
+  .muted { color: var(--muted); }
+  .small { font-size: var(--fs-sm); }
+  .xs { font-size: var(--fs-xs); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  p { margin: 0 0 12px; }
+
+  /* ---------- controls ---------- */
+  button, .btn, .ghost, input, textarea { font: inherit; color: inherit; }
+  .btn, .ghost, .danger {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: var(--h-md); padding: 0 16px; border-radius: var(--r-md); border: 1px solid transparent;
+    font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; user-select: none;
+  }
+  .btn { background: var(--primary); color: var(--primary-ink); }
+  .ghost { background: transparent; border-color: var(--border); }
+  .danger { background: transparent; border-color: var(--border); color: var(--warn); }
+  .btn.small, .ghost.small, .danger.small { height: var(--h-sm); padding: 0 12px; font-size: var(--fs-sm); }
+  .btn:disabled, .ghost:disabled, .danger:disabled { opacity: .45; cursor: default; }
+  @media (hover: hover) {
+    .btn:not(:disabled):hover { filter: brightness(1.15); }
+    .ghost:not(:disabled):hover, .danger:not(:disabled):hover { background: var(--bg); }
+  }
+  .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-weight: 600; }
+  .link.warn { color: var(--warn); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=text], textarea {
+    width: 100%; border: 1px solid var(--border); background: var(--bg); border-radius: var(--r-md);
+    padding: 0 12px; height: var(--h-md); outline: none;
+  }
+  input[type=text]:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  textarea { height: auto; min-height: 96px; padding: 10px 12px; resize: vertical; line-height: 1.4; }
+  label.check { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; font-size: var(--fs-sm); }
+  label.check input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+  .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  /* ---------- home ---------- */
+  .or { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; color: var(--muted); font-size: var(--fs-sm); }
+  .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  #joinCode { font-family: var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+  #joinCode::placeholder { letter-spacing: normal; text-transform: none; font-family: var(--sans); }
+  .recent { list-style: none; margin: 8px 0 0; padding: 0; }
+  .recent li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .recent li:first-child { border-top: 0; }
+  .recent .code { font-family: var(--mono); font-weight: 700; letter-spacing: .08em; }
+
+  /* ---------- room ---------- */
+  .roombar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .codebox { display: flex; flex-direction: column; }
+  .codebox .label { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .codebox .code { font-family: var(--mono); font-size: 1.9rem; font-weight: 700; letter-spacing: .1em; line-height: 1.1; }
+  .status { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: var(--fs-sm); color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.on { background: var(--hit); box-shadow: 0 0 0 3px var(--hit-soft); }
+  .dot.wait { background: var(--wait); animation: pulse 1.2s ease-in-out infinite; }
+  .dot.off { background: var(--warn); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .dot.wait { animation: none; } }
+
+  .composer { position: relative; }
+  .composer .hint { margin: 8px 0 0; }
+  .drop { position: absolute; inset: 0; border-radius: var(--r-lg); border: 2px dashed var(--accent); background: color-mix(in srgb, var(--card) 85%, transparent);
+    display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--accent); pointer-events: none; }
+  kbd { font-family: var(--mono); font-size: .85em; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--bg); }
+
+  .clips { display: flex; flex-direction: column; gap: 10px; }
+  .clip { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 12px 14px; border: 1px solid transparent; transition: border-color .6s, background-color .6s; }
+  .clip.new { border-color: var(--accent); background: var(--accent-soft); transition: none; }
+  .clip.pending { opacity: .7; }
+  .clip .meta { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--muted); margin-bottom: 8px; }
+  .clip .meta b { color: var(--text); font-weight: 600; }
+  .clip .acts { display: flex; gap: 6px; margin-left: auto; }
+  .clip pre { margin: 0; font: var(--fs-sm)/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; background: var(--bg); border-radius: var(--r-md); padding: 10px 12px; }
+  .clip pre.folded { max-height: 15.5em; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); -webkit-mask-image: linear-gradient(#000 70%, transparent); }
+  .clip .more { margin-top: 6px; font-size: var(--fs-sm); }
+  .clip img.pic { display: block; max-width: 100%; max-height: 420px; border-radius: var(--r-md); background: repeating-conic-gradient(var(--bg) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px; }
+  .clip .foot { margin-top: 6px; font-size: var(--fs-xs); color: var(--muted); }
+  .empty { text-align: center; padding: 28px 12px; color: var(--muted); }
+  footer.note { margin-top: 18px; font-size: var(--fs-xs); color: var(--muted); }
+  footer.note p { margin-bottom: 6px; }
+  input.name-input { display: inline-block; width: 14em; height: var(--h-sm); font-size: var(--fs-sm); }
+
+  /* ---------- toast & dialog ---------- */
+  .toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+    background: var(--primary); color: var(--primary-ink); padding: 10px 16px; border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+    font-size: var(--fs-sm); max-width: calc(100% - 32px); transition: opacity .2s, transform .2s; z-index: 10; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  dialog { border: 0; border-radius: var(--r-lg); padding: 20px; background: var(--card); color: var(--text); box-shadow: var(--shadow-pop); max-width: min(380px, calc(100% - 32px)); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog p { margin-bottom: 16px; }
+  dialog .row { justify-content: flex-end; }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <img src="icon.svg" alt="">
+    <h1>Clipboard</h1>
+    <span class="spacer"></span>
+  </header>
+
+  <!-- ---------- home ---------- -->
+  <section id="home" hidden>
+    <div class="card">
+      <h2>Paste on one device, see it on the other</h2>
+      <p class="muted">Open a room here, then join it on your other device with the code. Anything you paste in the room shows up on every device in it at once.</p>
+      <button class="btn" id="newRoom" type="button">New room</button>
+      <div class="or">or join one</div>
+      <form class="row" id="joinForm" autocomplete="off">
+        <input type="text" id="joinCode" class="grow" placeholder="Room code or link" maxlength="200" autocapitalize="characters" spellcheck="false" aria-label="Room code or link" enterkeyhint="go">
+        <button class="ghost" type="submit">Join</button>
+      </form>
+    </div>
+    <div class="card" id="recentCard" hidden>
+      <h2>Your rooms</h2>
+      <ul class="recent" id="recentList"></ul>
+    </div>
+  </section>
+
+  <!-- ---------- room ---------- -->
+  <section id="room" hidden>
+    <div class="card">
+      <div class="roombar">
+        <div class="codebox">
+          <span class="label">Room code</span>
+          <span class="code" id="roomCode"></span>
+        </div>
+        <span class="grow"></span>
+        <div class="row">
+          <button class="ghost small" id="shareBtn" type="button">Invite</button>
+          <button class="ghost small" id="leaveBtn" type="button">Leave</button>
+        </div>
+      </div>
+      <div class="status" aria-live="polite"><span class="dot" id="statusDot"></span><span id="statusText"></span></div>
+    </div>
+
+    <div class="card composer" id="composer">
+      <textarea id="text" placeholder="Type or paste here, then Send" aria-label="Text to send" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="sendBtn" type="button">Send</button>
+        <button class="ghost" id="pasteBtn" type="button" hidden>Paste &amp; send</button>
+        <label class="ghost" for="fileInput">Image…</label>
+        <input type="file" id="fileInput" class="file-input" accept="image/*">
+        <span class="grow"></span>
+        <label class="check" id="autoCopyLabel" hidden><input type="checkbox" id="autoCopy"> Copy new clips here automatically</label>
+      </div>
+      <p class="hint muted xs" id="hint"></p>
+      <div class="drop" id="drop" hidden>Drop the image to send it</div>
+    </div>
+
+    <div class="clips" id="clips"></div>
+    <div class="empty" id="empty" hidden>Nothing here yet. Paste something and it appears on every device in the room.</div>
+
+    <footer class="note">
+      <p>Anyone with the room code can see and delete what's in the room, so don't paste passwords. Clips are deleted 24 hours after they're posted, and a room 30 days after it was last used. The room keeps its newest 30 clips.</p>
+      <p><button class="link warn" id="clearBtn" type="button">Clear the room</button></p>
+    </footer>
+  </section>
+
+  <footer class="note">
+    <p>This device is called <input type="text" id="myName" class="name-input" maxlength="30" aria-label="This device's name"> in rooms.</p>
+  </footer>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+<dialog id="ask">
+  <p id="askText"></p>
+  <div class="row"><button class="ghost" value="no" id="askNo" type="button">Cancel</button><button class="btn" id="askOk" type="button">OK</button></div>
+</dialog>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------- settings ----------
+  // The room server: the clipboard-room Worker (worker/). On localhost the page
+  // talks to `wrangler dev`.
+  const API = ["localhost", "127.0.0.1"].includes(location.hostname)
+    ? `http://${location.hostname}:8788`
+    : "https://clipboard-api.kevinlhc.com";
+  const CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{6}$/;
+  const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", AUTOCOPY_KEY = "clipboard.autoCopy";
+  const PING_FRAME = '{"t":"ping"}', PING_MS = 25000, QUIET_MS = 60000;
+  const FULL_RETRY_MS = 15000, BUSY_RETRY_MS = 60000, LOOKUP_MS = 4000;
+  // What the server takes (worker/src/model.ts).
+  const MAX_TEXT_BYTES = 256 * 1024, MAX_IMAGE_CHARS = 900000;
+  const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+  const MAX_IMAGE_SIDE = 2560;
+  const FOLD_CHARS = 1200, FOLD_LINES = 12;
+
+  const $ = id => document.getElementById(id);
+  const homeEl = $("home"), roomEl = $("room"), clipsEl = $("clips"), emptyEl = $("empty"), textEl = $("text");
+
+  // ---------- small helpers ----------
+  const toastEl = $("toast");
+  let toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), Math.max(2600, msg.length * 60));
+  }
+  // The page's own confirm: resolves true or false.
+  function ask(text, okLabel = "OK") {
+    const dlg = $("ask");
+    $("askText").textContent = text;
+    $("askOk").textContent = okLabel;
+    return new Promise(resolve => {
+      const done = v => { dlg.close(); $("askOk").onclick = $("askNo").onclick = dlg.oncancel = null; resolve(v); };
+      $("askOk").onclick = () => done(true);
+      $("askNo").onclick = () => done(false);
+      dlg.oncancel = e => { e.preventDefault(); done(false); };
+      dlg.showModal();
+      $("askOk").focus();
+    });
+  }
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  };
+  const fmtCode = c => c.slice(0, 3) + " " + c.slice(3);
+  const utf8Bytes = s => new TextEncoder().encode(s).byteLength;
+  const nonce = () => crypto.getRandomValues(new Uint32Array(3)).reduce((s, n) => s + n.toString(36).padStart(7, "0"), "");
+  function ago(t) {
+    const s = Math.max(0, (Date.now() - t) / 1000);
+    if (s < 45) return "just now";
+    if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+    return `${Math.floor(s / 86400)} d ago`;
+  }
+  function fmtBytes(n) {
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+    return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  }
+  // A code from a pasted link ("…#room=KQF39E"), or the code itself.
+  function codeFrom(text) {
+    text = String(text || "").trim();
+    const m = text.match(/[#&?]room=([^&\s]+)/i);
+    const code = (m ? m[1] : text).toUpperCase().replace(/[\s-]/g, "");
+    return CODE_RE.test(code) ? code : null;
+  }
+  const roomUrl = code => location.href.split("#")[0] + "#room=" + code;
+
+  // ---------- this device ----------
+  function guessName() {
+    const ua = navigator.userAgent;
+    if (/iPhone/.test(ua)) return "iPhone";
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+    if (/Android/.test(ua)) return /Mobile/.test(ua) ? "Android phone" : "Android tablet";
+    if (/CrOS/.test(ua)) return "Chromebook";
+    if (/Mac/.test(ua)) return "Mac";
+    if (/Windows/.test(ua)) return "Windows PC";
+    if (/Linux/.test(ua)) return "Linux PC";
+    return "Browser";
+  }
+  const cleanName = s => String(s || "").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 30);
+  const myName = () => cleanName(store.get(NAME_KEY, "")) || guessName();
+  const nameEl = $("myName");
+  nameEl.value = myName();
+  nameEl.addEventListener("change", () => {
+    const v = cleanName(nameEl.value) || guessName();
+    nameEl.value = v;
+    store.set(NAME_KEY, v);
+    send({ t: "name", name: v }, true);
+  });
+
+  // ---------- rooms this device has opened ----------
+  const recentRooms = () => { const a = store.get(RECENT_KEY, []); return Array.isArray(a) ? a.filter(r => r && CODE_RE.test(r.code)) : []; };
+  function rememberRoom(code) { store.set(RECENT_KEY, [{ code, at: Date.now() }, ...recentRooms().filter(r => r.code !== code)].slice(0, 6)); }
+  function forgetRoom(code) { store.set(RECENT_KEY, recentRooms().filter(r => r.code !== code)); }
+  function renderRecent() {
+    const list = recentRooms(), ul = $("recentList");
+    $("recentCard").hidden = !list.length;
+    ul.replaceChildren(...list.map(r => {
+      const li = document.createElement("li");
+      const code = Object.assign(document.createElement("span"), { className: "code", textContent: fmtCode(r.code) });
+      const when = Object.assign(document.createElement("span"), { className: "muted small grow", textContent: "opened " + ago(r.at) });
+      const open = Object.assign(document.createElement("button"), { className: "ghost small", type: "button", textContent: "Open" });
+      open.onclick = () => go(r.code);
+      const forget = Object.assign(document.createElement("button"), { className: "link small", type: "button", textContent: "Forget" });
+      forget.title = "Take it off this list (the room itself stays)";
+      forget.onclick = () => { forgetRoom(r.code); renderRecent(); };
+      li.append(code, when, open, forget);
+      return li;
+    }));
+  }
+
+  // ---------- the room connection ----------
+  // room: { code, ws, status ("connecting" | "live" | "reconnecting" |
+  // "offline" | "gone"), why (what turned the last connection away: "full",
+  // "busy" or ""), me (this connection's id), mine (every id this page's
+  // connections have had: its own clips), peers [{id, name}],
+  // clips (Map id -> clip, as the server sent them), syncing (the ids from
+  // before a reconnect not yet sent again: what's left at "synced" was
+  // deleted meanwhile), outbox (Map nonce -> clip op sent but not yet
+  // heard back), retry, timers, heard }
+  let room = null;
+
+  function openRoom(code) {
+    if (room && room.code === code) return;
+    if (room) closeRoom();
+    room = { code, ws: null, status: "connecting", why: "", me: null, mine: new Set(), peers: [], clips: new Map(), syncing: null, outbox: new Map(),
+      retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0 };
+    rememberRoom(code);
+    clipEls.clear();
+    clipsEl.replaceChildren();
+    connect();
+    render();
+  }
+  function closeRoom() {
+    if (!room) return;
+    const r = room;
+    room = null;
+    clearTimeout(r.retryTimer);
+    clearInterval(r.pingTimer);
+    if (r.ws) { const ws = r.ws; r.ws = null; try { ws.close(1000, "leaving"); } catch {} }
+  }
+  function connect() {
+    const r = room;
+    if (!r || r.ws || r.status === "gone") return;
+    clearTimeout(r.retryTimer);
+    let ws;
+    try { ws = new WebSocket(API.replace(/^http/, "ws") + `/rooms/${r.code}/ws`); }
+    catch { r.status = "offline"; return retry(r); }
+    r.ws = ws;
+    r.status = r.clips.size || r.me ? "reconnecting" : "connecting";
+    let opened = false;
+    ws.onopen = () => {
+      if (r.ws !== ws) return;
+      opened = true;
+      r.retry = 0;
+      r.why = "";
+      r.heard = Date.now();
+      try { ws.send(JSON.stringify({ t: "name", name: myName() })); } catch {}
+      clearInterval(r.pingTimer);
+      r.pingTimer = setInterval(() => {
+        if (r.ws !== ws) return;
+        // A dead line: start again. (Not while hidden: a hidden page's timers
+        // run late, and the line is checked the moment the page shows again.)
+        if (!document.hidden && Date.now() - r.heard > QUIET_MS) return drop(r, ws);
+        try { ws.send(PING_FRAME); } catch {}
+      }, PING_MS);
+    };
+    ws.onmessage = e => {
+      if (r.ws !== ws) return;
+      r.heard = Date.now();
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      onMessage(r, ws, msg);
+    };
+    ws.onclose = () => lost(r, ws, opened);
+  }
+  function onMessage(r, ws, msg) {
+    switch (msg.t) {
+      case "room":
+        r.me = msg.you;
+        r.mine.add(msg.you);
+        r.peers = msg.peers || [];
+        r.syncing = new Set(r.clips.keys());
+        break;
+      case "synced": {
+        for (const id of r.syncing || []) r.clips.delete(id);
+        r.syncing = null;
+        r.status = "live";
+        // Whatever was waiting to go (or went just as the line dropped: the
+        // server keeps each clip once, by its nonce).
+        for (const op of r.outbox.values()) { try { ws.send(JSON.stringify(op)); } catch {} }
+        break;
+      }
+      case "clip": {
+        const c = msg.clip;
+        if (!c || !Number.isSafeInteger(c.id)) return;
+        const fresh = !r.clips.has(c.id) && !r.syncing && r.status === "live";
+        r.clips.set(c.id, c);
+        r.syncing?.delete(c.id);
+        if (c.nonce) r.outbox.delete(c.nonce);
+        if (fresh && !r.mine.has(c.from)) arrived(c);
+        break;
+      }
+      case "deleted":
+        for (const id of msg.ids || []) r.clips.delete(id);
+        break;
+      case "cleared":
+        r.clips.clear();
+        break;
+      case "peers":
+        r.peers = msg.peers || [];
+        break;
+      case "error":
+        if (msg.nonce) r.outbox.delete(msg.nonce);
+        if (msg.message) toast(msg.message);
+        break;
+      default:
+        return;
+    }
+    if (room === r) render();
+  }
+  // The connection is over, or was never let in: find out why if it was
+  // turned away, and try again.
+  async function lost(r, ws, opened) {
+    if (r.ws !== ws) return;
+    r.ws = null;
+    clearInterval(r.pingTimer);
+    r.status = "offline";
+    r.syncing = null;
+    r.why = "";
+    if (!opened) {
+      if (room === r) render();
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), LOOKUP_MS);
+      try {
+        const res = await fetch(`${API}/rooms/${r.code}`, { signal: ctl.signal });
+        if (res.status === 404) {
+          forgetRoom(r.code);
+          if (room === r && !r.ws) { r.status = "gone"; r.clips.clear(); r.outbox.clear(); render(); }
+          return;
+        }
+        if (res.status === 429) r.why = "busy";
+        else if (res.ok && (await res.json()).full) r.why = "full";
+      } catch {} finally { clearTimeout(timer); }
+      if (r.ws) return; // connecting again already
+    }
+    if (room === r) render();
+    retry(r);
+  }
+  // Give up on a line that has stopped answering without waiting for it to
+  // close, which a dead one can take a long time to do.
+  function drop(r, ws) {
+    if (r.ws !== ws) return;
+    try { ws.close(); } catch {}
+    lost(r, ws, true);
+  }
+  function retry(r) {
+    if (room !== r || r.status === "gone") return;
+    clearTimeout(r.retryTimer);
+    const wait = r.why === "full" ? FULL_RETRY_MS : r.why === "busy" ? BUSY_RETRY_MS
+      : Math.min(30000, 1000 * 2 ** r.retry) * (0.75 + Math.random() * 0.5);
+    r.retry = Math.min(r.retry + 1, 6);
+    r.retryTimer = setTimeout(() => { if (room === r) connect(); }, wait);
+  }
+  // Back on screen or back online: check the line now rather than at the
+  // next ping, and connect at once if it's down.
+  function checkNow() {
+    const r = room;
+    if (!r || r.status === "gone") return;
+    if (!r.ws) { r.retry = 0; return connect(); }
+    if (r.ws.readyState === WebSocket.OPEN) {
+      if (Date.now() - r.heard > QUIET_MS) return drop(r, r.ws);
+      try { r.ws.send(PING_FRAME); } catch {}
+    }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (room) { room.unseen = 0; updateTitle(); }
+    checkNow();
+  });
+  window.addEventListener("online", checkNow);
+  window.addEventListener("pageshow", e => { if (e.persisted) checkNow(); });
+
+  // Send to the room. A clip (with a nonce) waits in the outbox until the
+  // server sends it back, and goes again after a reconnect; anything else is
+  // sent only if the line is up (`quiet`: say nothing if it isn't).
+  function send(op, quiet) {
+    const r = room;
+    if (!r) return false;
+    if (op.nonce) r.outbox.set(op.nonce, op);
+    const up = r.ws && r.ws.readyState === WebSocket.OPEN && r.status === "live";
+    if (up) { try { r.ws.send(JSON.stringify(op)); } catch {} }
+    else if (!op.nonce && !quiet) toast("Not connected - reconnecting...");
+    if (op.nonce) render();
+    return up || !!op.nonce;
+  }
+
+  // ---------- sending clips ----------
+  const sentToast = () => toast(room && room.status === "live" ? "Sent" : "It will send when the room is connected again.");
+  function sendText(text) {
+    if (!room) return false;
+    if (!text.trim()) { toast("There's nothing to send."); return false; }
+    if (utf8Bytes(text) > MAX_TEXT_BYTES) { toast(`That's ${fmtBytes(utf8Bytes(text))}: text can be up to 256 KB.`); return false; }
+    // nonce first: the server looks for it near the start of a refused message
+    return send({ t: "text", nonce: nonce(), text });
+  }
+  async function sendImage(blob) {
+    if (!room) return;
+    try {
+      const img = await prepareImage(blob);
+      send({ t: "image", nonce: nonce(), mime: img.mime, w: img.w, h: img.h, data: img.data });
+    } catch (e) {
+      toast(e && e.message ? e.message : "That image couldn't be read.");
+    }
+  }
+  const blobToBase64 = blob => new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(",")[1] || "");
+    fr.onerror = () => reject(new Error("That image couldn't be read."));
+    fr.readAsDataURL(blob);
+  });
+  const canvasBlob = (canvas, type, q) => new Promise(resolve => canvas.toBlob(resolve, type, q));
+  // An image ready to send: as it is if the server takes it that size,
+  // otherwise redrawn smaller (WebP where the browser can make it, else
+  // JPEG) until it fits.
+  async function prepareImage(blob) {
+    let bmp;
+    try { bmp = await createImageBitmap(blob); } catch { throw new Error("That image couldn't be read."); }
+    const w0 = bmp.width, h0 = bmp.height;
+    if (IMAGE_TYPES.includes(blob.type) && Math.ceil(blob.size / 3) * 4 <= MAX_IMAGE_CHARS && Math.max(w0, h0) <= MAX_IMAGE_SIDE * 2) {
+      bmp.close?.();
+      return { mime: blob.type, w: w0, h: h0, data: await blobToBase64(blob) };
+    }
+    let scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(w0, h0));
+    const canvas = document.createElement("canvas");
+    for (let tries = 0; tries < 8; tries++, scale *= 0.75) {
+      const w = Math.max(1, Math.round(w0 * scale)), h = Math.max(1, Math.round(h0 * scale));
+      canvas.width = w; canvas.height = h;
+      const g = canvas.getContext("2d");
+      g.fillStyle = "#fff"; // JPEG has no transparency
+      g.fillRect(0, 0, w, h);
+      g.drawImage(bmp, 0, 0, w, h);
+      for (const q of [0.9, 0.8, 0.7]) {
+        let out = await canvasBlob(canvas, "image/webp", q);
+        if (!out || out.type !== "image/webp") out = await canvasBlob(canvas, "image/jpeg", q);
+        if (out && Math.ceil(out.size / 3) * 4 <= MAX_IMAGE_CHARS) {
+          bmp.close?.();
+          return { mime: out.type, w, h, data: await blobToBase64(out) };
+        }
+      }
+    }
+    bmp.close?.();
+    throw new Error("That image is too big to send.");
+  }
+
+  // Paste anywhere: an image is sent at once; text is sent at once too,
+  // unless it's being pasted into the text box (to edit before sending).
+  document.addEventListener("paste", e => {
+    if (!room || $("ask").open) return;
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const file = [...dt.files].find(f => f.type.startsWith("image/"));
+    if (file) { e.preventDefault(); sendImage(file); return; }
+    if (e.target === textEl || e.target === nameEl) return;
+    const text = dt.getData("text/plain");
+    if (text) { e.preventDefault(); if (sendText(text)) sentToast(); }
+  });
+  $("sendBtn").onclick = () => {
+    if (sendText(textEl.value)) { textEl.value = ""; textEl.focus(); }
+  };
+  textEl.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("sendBtn").click(); }
+  });
+  $("fileInput").onchange = e => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (f) sendImage(f);
+  };
+  // Read the clipboard (the browser may ask first) and send what's on it.
+  const canReadClipboard = !!(navigator.clipboard && (navigator.clipboard.read || navigator.clipboard.readText));
+  $("pasteBtn").hidden = !canReadClipboard;
+  $("pasteBtn").onclick = async () => {
+    try {
+      if (navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const type = item.types.find(t => t.startsWith("image/"));
+          if (type) return sendImage(await item.getType(type));
+        }
+        for (const item of items) {
+          if (item.types.includes("text/plain")) {
+            const text = await (await item.getType("text/plain")).text();
+            if (sendText(text)) sentToast();
+            return;
+          }
+        }
+        return toast("Your clipboard is empty.");
+      }
+      const text = await navigator.clipboard.readText();
+      if (sendText(text)) sentToast();
+    } catch {
+      toast("The browser didn't let the page read the clipboard. Paste into the box instead.");
+    }
+  };
+  // Drag an image onto the page.
+  const dropEl = $("drop");
+  let dragDepth = 0;
+  const dragsFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragenter", e => { if (room && dragsFiles(e)) { dragDepth++; dropEl.hidden = false; } });
+  document.addEventListener("dragleave", e => { if (room && dragsFiles(e) && --dragDepth <= 0) { dragDepth = 0; dropEl.hidden = true; } });
+  document.addEventListener("dragover", e => { if (room && dragsFiles(e)) e.preventDefault(); });
+  document.addEventListener("drop", e => {
+    if (!room || !dragsFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dropEl.hidden = true;
+    const f = [...e.dataTransfer.files].find(f => f.type.startsWith("image/"));
+    if (f) sendImage(f); else toast("Only images can be dropped here.");
+  });
+
+  // ---------- copying ----------
+  const dataUrl = c => `data:${c.mime};base64,${c.data}`;
+  function base64Blob(c) {
+    const bin = atob(c.data), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: c.mime });
+  }
+  // The clipboard takes images as PNG only.
+  async function pngBlob(c) {
+    const blob = base64Blob(c);
+    if (c.mime === "image/png") return blob;
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bmp.width; canvas.height = bmp.height;
+    canvas.getContext("2d").drawImage(bmp, 0, 0);
+    bmp.close?.();
+    return await canvasBlob(canvas, "image/png");
+  }
+  async function copyClip(c) {
+    if (c.kind === "text") {
+      try { await navigator.clipboard.writeText(c.text); return true; }
+      catch {
+        // Older browsers, or no permission: copy through a hidden text box.
+        const ta = Object.assign(document.createElement("textarea"), { value: c.text });
+        ta.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+        document.body.append(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand("copy"); } catch {}
+        ta.remove();
+        return ok;
+      }
+    }
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") return false;
+    // A promise inside the item keeps Safari's "this came from a tap" alive
+    // while the PNG is made.
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob(c) })]); return true; }
+    catch { return false; }
+  }
+
+  // A clip from another device has just arrived.
+  const autoCopyEl = $("autoCopy");
+  const canAutoCopy = !!navigator.clipboard?.writeText;
+  $("autoCopyLabel").hidden = !canAutoCopy;
+  autoCopyEl.checked = canAutoCopy && store.get(AUTOCOPY_KEY, false) === true;
+  autoCopyEl.onchange = () => store.set(AUTOCOPY_KEY, autoCopyEl.checked);
+  let flashIds = new Set();
+  async function arrived(c) {
+    flashIds.add(c.id);
+    setTimeout(() => { flashIds.delete(c.id); clipEls.get("c" + c.id)?.classList.remove("new"); }, 1600);
+    if (document.hidden && room) { room.unseen++; updateTitle(); }
+    // Browsers only let a page write to the clipboard while it has focus.
+    if (autoCopyEl.checked && document.hasFocus()) {
+      if (await copyClip(c)) toast(`Copied ${c.kind === "image" ? "the image" : "the text"} from ${c.by}`);
+      else toast(`New ${c.kind === "image" ? "image" : "text"} from ${c.by}. This browser needs a tap: use Copy.`);
+    }
+  }
+  function updateTitle() {
+    const n = room?.unseen || 0;
+    document.title = (n ? `(${n}) ` : "") + (room ? `${fmtCode(room.code)} - Clipboard` : "Clipboard");
+  }
+
+  // ---------- drawing ----------
+  // One element per clip, kept between renders (so images aren't decoded
+  // again on every message); keyed "c<id>", or "p<nonce>" while sending.
+  const clipEls = new Map();
+  function button(label, cls, onclick, title) {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: cls, textContent: label });
+    if (title) b.title = title;
+    b.onclick = onclick;
+    return b;
+  }
+  const isUrl = s => /^https?:\/\/\S+$/i.test(s.trim()) && (() => { try { return !!new URL(s.trim()); } catch { return false; } })();
+  function clipEl(c, pending) {
+    const el = document.createElement("article");
+    el.className = "clip" + (pending ? " pending" : "");
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const who = document.createElement("b");
+    const when = document.createElement("span");
+    when.className = "when";
+    meta.append(who, when);
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    meta.append(acts);
+    el.append(meta);
+    if (pending) {
+      who.textContent = "You";
+      when.textContent = "sending...";
+    } else {
+      who.textContent = room.mine.has(c.from) ? `${c.by} (this device)` : c.by;
+      when.dataset.at = c.at;
+      when.textContent = ago(c.at);
+      const copy = button("Copy", "ghost small", async () => {
+        if (await copyClip(c)) { copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy"), 1500); }
+        else toast(c.kind === "image" ? "This browser can't copy images. Use Save, or long-press the image." : "Couldn't copy. Select the text and copy it.");
+      });
+      acts.append(copy);
+      if (c.kind === "image") {
+        const save = Object.assign(document.createElement("a"), { className: "ghost small", textContent: "Save", href: dataUrl(c) });
+        save.download = `clip-${c.id}.${c.mime.split("/")[1].replace("jpeg", "jpg")}`;
+        acts.append(save);
+      } else if (isUrl(c.text)) {
+        const open = Object.assign(document.createElement("a"), { className: "ghost small", textContent: "Open", href: c.text.trim(), target: "_blank", rel: "noopener noreferrer" });
+        acts.append(open);
+      }
+      acts.append(button("Delete", "danger small", () => send({ t: "delete", id: c.id }), "Delete it for everyone in the room"));
+    }
+    if (c.kind === "image") {
+      const img = Object.assign(document.createElement("img"), { className: "pic", src: dataUrl(c), alt: `Image from ${pending ? "you" : c.by}` });
+      img.width = c.w; img.height = c.h;
+      img.style.height = "auto";
+      el.append(img);
+      el.append(Object.assign(document.createElement("div"), { className: "foot", textContent: `${c.w} × ${c.h} · ${fmtBytes(Math.floor(c.data.length * 3 / 4))}` }));
+    } else {
+      const pre = document.createElement("pre");
+      pre.textContent = c.text;
+      el.append(pre);
+      const lines = c.text.split("\n").length;
+      const bytes = utf8Bytes(c.text);
+      const foot = document.createElement("div");
+      foot.className = "foot";
+      foot.textContent = `${c.text.length.toLocaleString("en-US")} characters` + (lines > 1 ? ` · ${lines} lines` : "") + (bytes > 10240 ? ` · ${fmtBytes(bytes)}` : "");
+      if (c.text.length > FOLD_CHARS || lines > FOLD_LINES) {
+        pre.classList.add("folded");
+        const more = button("Show all", "link more", () => {
+          const folded = pre.classList.toggle("folded");
+          more.textContent = folded ? "Show all" : "Show less";
+        });
+        el.append(more);
+      }
+      el.append(foot);
+    }
+    return el;
+  }
+
+  const LIVE = { live: ["on", "Live"], connecting: ["wait", "Connecting..."], reconnecting: ["wait", "Reconnecting..."], offline: ["off", "Offline - retrying"], gone: ["off", "This room no longer exists"] };
+  function render() {
+    homeEl.hidden = !!room;
+    roomEl.hidden = !room;
+    updateTitle();
+    if (!room) { renderRecent(); return; }
+    const r = room;
+    $("roomCode").textContent = fmtCode(r.code);
+    const [dot, text] = LIVE[r.status] || LIVE.offline;
+    $("statusDot").className = "dot " + dot;
+    let status = text;
+    if (r.status === "offline" && r.why === "full") status = "This room is full (20 devices) - trying again";
+    else if (r.status === "offline" && r.why === "busy") status = "Too many tries from this network - trying again in a minute";
+    else if (r.status === "live") {
+      const others = r.peers.filter(p => p.id !== r.me);
+      status += others.length ? ` · with ${others.map(p => p.name).join(", ")}` : " · no other device here yet: join with this code";
+    }
+    $("statusText").textContent = status;
+    $("composer").hidden = r.status === "gone";
+    $("clearBtn").hidden = r.status === "gone";
+    $("hint").replaceChildren();
+    if (matchMedia("(hover: hover)").matches) {
+      const k = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl+";
+      $("hint").append(`Paste anywhere on the page (${k}V) to send at once; text pasted into the box waits for Send (${k}Enter). Images can be dropped here.`);
+    } else {
+      $("hint").append("Paste & send sends what's on your clipboard. Or paste into the box and tap Send.");
+    }
+
+    // The clips, newest first: sending ones on top.
+    const want = [];
+    for (const op of [...r.outbox.values()].reverse()) want.push(["p" + op.nonce, op.t === "text" ? { kind: "text", text: op.text } : { kind: "image", ...op }, true]);
+    const sent = [...r.clips.values()].sort((a, b) => b.id - a.id);
+    for (const c of sent) want.push(["c" + c.id, c, false]);
+    const keep = new Set(want.map(w => w[0]));
+    for (const [k, el] of clipEls) if (!keep.has(k)) { el.remove(); clipEls.delete(k); }
+    let prev = null;
+    for (const [k, c, pending] of want) {
+      let el = clipEls.get(k);
+      if (!el) { el = clipEl(c, pending); clipEls.set(k, el); }
+      el.classList.toggle("new", !pending && flashIds.has(c.id));
+      const at = prev ? prev.nextSibling : clipsEl.firstChild;
+      if (at !== el) clipsEl.insertBefore(el, at);
+      prev = el;
+    }
+    emptyEl.hidden = want.length > 0 || r.status === "gone" || r.status === "connecting";
+    if (r.status === "gone") {
+      emptyEl.hidden = false;
+      emptyEl.textContent = "This room is gone: rooms are removed 30 days after they were last used. Leave, and open a new one.";
+    } else emptyEl.textContent = "Nothing here yet. Paste something and it appears on every device in the room.";
+  }
+  // Keep "2 min ago" current.
+  setInterval(() => {
+    for (const el of clipsEl.querySelectorAll(".when[data-at]")) el.textContent = ago(Number(el.dataset.at));
+  }, 30000);
+
+  // ---------- navigation ----------
+  // The room is in the link: …/clipboard/#room=KQF39E.
+  function go(code) {
+    if (code) location.hash = "room=" + code;
+    else history.pushState(null, "", location.pathname + location.search);
+    route();
+  }
+  function route() {
+    const code = codeFrom(location.hash);
+    if (code) openRoom(code);
+    else if (room) closeRoom();
+    if (location.hash && !code) history.replaceState(null, "", location.pathname + location.search);
+    render();
+  }
+  window.addEventListener("hashchange", route);
+  window.addEventListener("popstate", route);
+
+  $("newRoom").onclick = async () => {
+    if (location.protocol === "file:") return toast("Rooms need the website: open app.kevinlhc.com/clipboard instead of the file.");
+    const b = $("newRoom");
+    b.disabled = true;
+    try {
+      const res = await fetch(`${API}/rooms`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 201 && CODE_RE.test(body.code)) go(body.code);
+      else toast(body.error || "Couldn't make a room. Try again.");
+    } catch {
+      toast("Couldn't reach the room server. Check your connection.");
+    } finally {
+      b.disabled = false;
+    }
+  };
+  $("joinForm").onsubmit = e => {
+    e.preventDefault();
+    const code = codeFrom($("joinCode").value);
+    if (!code) return toast("A room code is 6 letters and digits, like KQF 39E.");
+    $("joinCode").value = "";
+    go(code);
+  };
+  $("leaveBtn").onclick = () => go(null);
+  $("shareBtn").onclick = async () => {
+    const url = roomUrl(room.code);
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try { await navigator.share({ title: "Clipboard room", text: `Join my clipboard room: ${fmtCode(room.code)}`, url }); return; } catch (e) { if (e.name === "AbortError") return; }
+    }
+    if (await copyClip({ kind: "text", text: url })) toast(`Link copied. Or type the code ${fmtCode(room.code)} on the other device.`);
+    else toast(`Open ${url} on the other device.`);
+  };
+  $("clearBtn").onclick = async () => {
+    if (!room || !room.clips.size) return toast("The room is already empty.");
+    if (await ask(`Delete all ${room.clips.size} clip${room.clips.size === 1 ? "" : "s"} for everyone in the room? This can't be undone.`, "Clear the room")) send({ t: "clear" });
+  };
+
+  route();
+})();
+</script>
+</body>
+</html>
