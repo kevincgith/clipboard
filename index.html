@@ -110,6 +110,7 @@
     transition: background-color .15s, border-color .15s, opacity .15s;
   }
   .btn { background: var(--primary); color: var(--primary-ink); }
+  .btn.destructive { background: var(--warn); color: #fff; }
   .ghost { background: var(--card); border-color: var(--border); }
   .danger { background: var(--card); border-color: var(--border); color: var(--warn); }
   .small { height: var(--h-sm); padding: 0 12px; font-size: var(--fs-sm); }
@@ -129,8 +130,6 @@
   .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-weight: 600; font-size: inherit; }
   .link.warn { color: var(--warn); }
   .link.quiet { color: var(--muted); font-weight: 500; }
-  .link.danger-quiet { color: var(--muted); font-weight: 500; }
-  @media (hover: hover) { .link.danger-quiet:hover { color: var(--warn); } }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   input[type=text], textarea {
     width: 100%; border: 1px solid var(--border); background: var(--bg); border-radius: var(--r-md);
@@ -340,7 +339,7 @@
       <h2>Clips<span class="count" id="clipCount"></span></h2>
       <span class="grow"></span>
       <label class="switch" id="autoCopyLabel" title="Put each clip from another device on this device's clipboard as it arrives" hidden><input type="checkbox" id="autoCopy"> Auto-copy</label>
-      <button class="link danger-quiet" id="clearBtn" type="button">Clear all</button>
+      <button class="danger small" id="clearBtn" type="button" title="Delete every clip, for everyone in the room"></button>
     </div>
     <div class="clips" id="clips"></div>
     <div class="empty" id="empty" hidden></div>
@@ -432,10 +431,11 @@
     toastTimer = setTimeout(() => toastEl.classList.remove("show"), Math.max(2400, msg.length * 60));
   }
   // The page's own confirm: resolves true or false.
-  function ask(text, okLabel = "OK") {
+  function ask(text, okLabel = "OK", destructive = false) {
     const dlg = $("ask");
     $("askText").textContent = text;
     $("askOk").textContent = okLabel;
+    $("askOk").classList.toggle("destructive", destructive);
     return new Promise(resolve => {
       const done = v => { dlg.close(); $("askOk").onclick = $("askNo").onclick = dlg.oncancel = null; resolve(v); };
       $("askOk").onclick = () => done(true);
@@ -1081,7 +1081,7 @@
     }
     $("listHead").hidden = gone || (!want.length && r.status !== "live");
     $("clipCount").textContent = r.clips.size ? String(r.clips.size) : "";
-    $("clearBtn").hidden = !r.clips.size;
+    $("clearBtn").disabled = !r.clips.size;
 
     // empty, or gone
     const showEmpty = gone || (!want.length && r.status === "live");
@@ -1102,6 +1102,7 @@
   $("backBtn").append(icon("back"));
   $("copyCodeIcon").replaceWith(icon("copy"));
   iconLabel($("sendBtn"), "send", "Send");
+  iconLabel($("clearBtn"), "trash", "Clear all");
   iconLabel($("pasteBtn"), "paste", "Paste");
   iconLabel($("imageBtn"), "image", "Image");
   iconLabel($("dropInner"), "image", "Drop the image to send it");
@@ -1182,7 +1183,7 @@
   $("clearBtn").onclick = async () => {
     if (!room || !room.clips.size) return;
     const n = room.clips.size;
-    if (await ask(`Delete all ${n} clip${n === 1 ? "" : "s"} for everyone in the room? This can't be undone.`, "Clear all")) send({ t: "clear" });
+    if (await ask(`Delete all ${n} clip${n === 1 ? "" : "s"} for everyone in the room? This can't be undone.`, "Clear all", true)) send({ t: "clear" });
   };
   $("viewer").addEventListener("click", () => $("viewer").close());
 
