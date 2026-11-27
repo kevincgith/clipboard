@@ -472,7 +472,7 @@
     const code = (m ? m[1] : text).toUpperCase().replace(/[\s-]/g, "");
     return CODE_RE.test(code) ? code : null;
   }
-  const roomUrl = code => location.href.split("#")[0] + "#room=" + code;
+  const roomUrl = code => location.origin + location.pathname + "#room=" + code;
 
   // ---------- this device ----------
   function guessName() {
