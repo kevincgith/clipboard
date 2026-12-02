@@ -171,10 +171,7 @@
   /* ---------- home ---------- */
   .hero { padding: 26px 22px 22px; }
   .hero h1 { font-size: 1.6rem; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 8px; }
-  .hero .lede { color: var(--muted); margin-bottom: 20px; }
-  .steps { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 10px; }
-  .steps li { display: flex; gap: 12px; align-items: flex-start; font-size: var(--fs-sm); }
-  .steps .n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: var(--fs-xs); display: flex; align-items: center; justify-content: center; margin-top: -1px; }
+  .hero .lede { color: var(--muted); margin-bottom: 22px; }
   .hero .btn.wide { width: 100%; height: 3.1rem; font-size: var(--fs-md); }
   .or { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; color: var(--faint); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
   .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
@@ -305,6 +302,11 @@
   dialog::backdrop { background: rgba(0,0,0,.45); }
   dialog p { margin-bottom: 18px; }
   dialog .row { justify-content: flex-end; }
+  dialog.help { width: 100%; }
+  dialog.help h2 { font-size: var(--fs-lg); letter-spacing: -.01em; margin: 0 0 16px; }
+  .steps { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 12px; }
+  .steps li { display: flex; gap: 12px; align-items: flex-start; font-size: var(--fs-sm); }
+  .steps .n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: var(--fs-xs); display: flex; align-items: center; justify-content: center; margin-top: -2px; }
   dialog.viewer { padding: 0; background: transparent; box-shadow: none; max-width: 96vw; max-height: 96vh; overflow: visible; }
   dialog.viewer::backdrop { background: rgba(0,0,0,.85); }
   dialog.viewer img { display: block; max-width: 96vw; max-height: 90vh; border-radius: var(--r-md); cursor: zoom-out; }
@@ -331,6 +333,7 @@
     <a class="brand" href="./" id="brand"><img src="icon.svg" alt="">Clipboard</a>
     <span class="grow"></span>
     <span class="pill" id="status" hidden aria-live="polite"><span class="dot"></span><span id="statusText"></span></span>
+    <button class="icon" id="helpBtn" type="button" aria-label="How it works" title="How it works"></button>
     <button class="icon" id="themeBtn" type="button"></button>
   </header>
 
@@ -339,11 +342,6 @@
     <div class="card hero">
       <h1>Paste on one device,<br>see it on the other.</h1>
       <p class="lede">A shared clipboard for your phone, laptop and anyone you give the code to. No app, no account, and end-to-end encrypted.</p>
-      <ol class="steps">
-        <li><span class="n">1</span><span>Open a room on this device.</span></li>
-        <li><span class="n">2</span><span>On the other device, open this page and enter the room's code, or open its link.</span></li>
-        <li><span class="n">3</span><span>Paste text or an image. It appears on both at once.</span></li>
-      </ol>
       <button class="btn wide" id="newRoom" type="button">New room</button>
       <div class="or">or join a room</div>
       <form class="row" id="joinForm" autocomplete="off">
@@ -420,6 +418,15 @@
   <p id="askText"></p>
   <div class="row"><button class="ghost" id="askNo" type="button">Cancel</button><button class="btn" id="askOk" type="button">OK</button></div>
 </dialog>
+<dialog id="help" class="help" aria-labelledby="helpTitle">
+  <h2 id="helpTitle">How it works</h2>
+  <ol class="steps">
+    <li><span class="n">1</span><span>Open a room on this device.</span></li>
+    <li><span class="n">2</span><span>On the other device, open this page and enter the room's code, or open its link.</span></li>
+    <li><span class="n">3</span><span>Paste text, a photo or a file. It appears on both at once.</span></li>
+  </ol>
+  <div class="row"><button class="btn" id="helpOk" type="button">Got it</button></div>
+</dialog>
 <dialog id="viewer" class="viewer" aria-label="Image"><img id="viewerImg" alt=""></dialog>
 
 <script>
@@ -478,6 +485,7 @@
     auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6L6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>',
     moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.33c-.55.22-.9.75-.9 1.34v.58"/><path d="M12 16.8v.01"/>',
   };
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1424,6 +1432,15 @@
   };
   darkQuery.addEventListener("change", () => { if (theme === "auto") applyTheme(); });
   applyTheme();
+
+  // How it works: the three steps, kept off the home page until asked for.
+  $("helpBtn").append(icon("help"));
+  $("helpBtn").onclick = () => $("help").showModal();
+  $("helpOk").onclick = () => $("help").close();
+  $("help").addEventListener("click", e => { // a tap outside the box closes it
+    const r = $("help").getBoundingClientRect();
+    if (e.target === $("help") && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $("help").close();
+  });
 
   const STATUS = { live: ["on", "Live"], connecting: ["wait", "Connecting"], reconnecting: ["wait", "Reconnecting"], offline: ["off", "Offline"], gone: ["off", "Room closed"] };
   function render() {
