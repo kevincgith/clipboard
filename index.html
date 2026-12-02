@@ -560,7 +560,9 @@
     if (4 + len > buf.byteLength) return null;
     try { return { head: JSON.parse(td.decode(new Uint8Array(buf, 4, len))), body: new Uint8Array(buf, 4 + len) }; } catch { return null; }
   }
-  const cleanFileName = s => String(s || "").replace(/[\u0000-\u001f\u007f/\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) || "file";
+  // No path separators or control characters, and no text-direction marks
+  // (which can make "…gpj.exe" read as "…exe.jpg").
+  const cleanFileName = s => String(s || "").replace(/[\u0000-\u001f\u007f/\\]/g, " ").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, 200) || "file";
   // A clip as the server sent it, opened: text, a picture or a file.
   async function openClip(r, c, body) {
     const meta = JSON.parse(await unsealText(r, c.meta));
@@ -569,9 +571,14 @@
     if (meta.k === "image" && c.inline && IMAGE_TYPES.includes(meta.mime)) {
       const bytes = await unseal(r, body), blob = new Blob([bytes], { type: meta.mime });
       const dim = n => (Number.isInteger(n) && n > 0 && n < 30000 ? n : 0);
-      return { ...base, kind: "image", mime: meta.mime, w: dim(meta.w), h: dim(meta.h), size: bytes.byteLength, blob, url: URL.createObjectURL(blob) };
+      // `original`: the nonce of the full-size photo, kept as a file, when
+      // this is a smaller copy made to show it.
+      const original = typeof meta.original === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(meta.original) ? meta.original : null;
+      return { ...base, kind: "image", mime: meta.mime, w: dim(meta.w), h: dim(meta.h), size: bytes.byteLength, blob, url: URL.createObjectURL(blob),
+        original, osize: original && Number.isSafeInteger(meta.osize) ? meta.osize : 0 };
     }
-    return { ...base, kind: "file", name: cleanFileName(meta.name), mime: typeof meta.mime === "string" ? meta.mime.slice(0, 100) : "", size: Math.max(0, c.size - SEAL_OVERHEAD), stored: c.size };
+    return { ...base, kind: "file", name: cleanFileName(meta.name), mime: typeof meta.mime === "string" ? meta.mime.slice(0, 100) : "", size: Math.max(0, c.size - SEAL_OVERHEAD), stored: c.size,
+      original: meta.original === true };
   }
   const forgetUrl = c => { if (c?.url) URL.revokeObjectURL(c.url); };
   const roomUrl = code => location.origin + location.pathname + "#room=" + code;
@@ -646,7 +653,7 @@
     if (room && room.code === code) return;
     if (room) closeRoom();
     const mine = store.get(MINE_KEY + code, []);
-    const r = room = { code, key: null, id: null, names: new Map(), queue: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
+    const r = room = { code, key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
       mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(),
       inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0 };
     rememberRoom(code);
@@ -871,46 +878,77 @@
   // sealed with the room's key, in one binary message. `inline`: text and
   // pictures, sent on to every device; a file is kept by the room until
   // someone downloads it. `preview`: how it shows while on its way.
-  async function sendClip(meta, bytes, inline, preview) {
+  // Clips go out one at a time, in the order they were sent: each takes its
+  // place in line at once, and only then is read, shrunk or sealed, so a
+  // quick one can't overtake a slow one. `make` (async) gives the clips to
+  // send, [{nonce, meta, bytes, inline, preview}]: what each is, its bytes
+  // (sealed here with the room's key), whether it's inline (text and
+  // pictures, sent on to every device) or a file the room keeps until
+  // someone downloads it, and how it shows while on its way.
+  function enqueue(make) {
     const r = room;
     if (!r?.key) return;
-    const n = nonce();
-    const frame = joinFrame({ t: "clip", nonce: n, meta: await sealText(r, JSON.stringify(meta)), inline }, await seal(r, bytes));
-    if (room === r) send({ t: "clip", nonce: n, frame, size: frame.byteLength, preview });
+    const go = async () => {
+      let items;
+      try { items = await make(); }
+      catch (e) { return toast(e && e.message ? e.message : "That couldn't be sent."); }
+      for (const it of items) {
+        const frame = joinFrame({ t: "clip", nonce: it.nonce, meta: await sealText(r, JSON.stringify(it.meta)), inline: it.inline }, await seal(r, it.bytes));
+        if (room === r) send({ t: "clip", nonce: it.nonce, frame, size: frame.byteLength, preview: it.preview });
+      }
+    };
+    r.sending = r.sending.then(go, go).catch(() => {});
   }
   function sendText(text) {
     if (!room || !unlocked()) return false;
     if (!text.trim()) { toast("There's nothing to send."); return false; }
     if (utf8Bytes(text) > MAX_TEXT_BYTES) { toast(`That's ${fmtBytes(utf8Bytes(text))}: text can be up to 256 KB.`); return false; }
-    sendClip({ k: "text" }, te.encode(text), true, { kind: "text", text });
+    enqueue(async () => [{ nonce: nonce(), meta: { k: "text" }, bytes: te.encode(text), inline: true, preview: { kind: "text", text } }]);
     return true;
   }
-  async function sendImage(blob) {
+  const readFile = async f => { try { return await blobBytes(f); } catch { throw new Error("That file couldn't be read."); } };
+  const fileItem = async (f, extra = {}) => {
+    const name = cleanFileName(f.name || extra.name), mime = f.type || "";
+    return { nonce: nonce(), meta: { k: "file", name, mime, ...(extra.original && { original: true }) }, bytes: await readFile(f), inline: false,
+      preview: { kind: "file", name, mime, size: f.size, ...(extra.original && { original: true }) } };
+  };
+  // A picture is shown in the room. If it had to be made smaller to show,
+  // the full-size original goes too, as a file (first, and hidden: the
+  // picture links to it). A picture the browser can't open goes as a file.
+  function sendImage(blob) {
     if (!room || !unlocked()) return;
-    try {
-      const img = await prepareImage(blob);
+    enqueue(async () => {
+      let img;
+      try { img = await prepareImage(blob); }
+      catch (e) {
+        if (e && e.unreadable && !IMAGE_TYPES.includes(blob.type) && blob.size && blob.size <= MAX_FILE_BYTES) return [await fileItem(blob)];
+        throw e;
+      }
+      const items = [], meta = { k: "image", mime: img.mime, w: img.w, h: img.h };
+      if (img.shrunk && blob.size <= MAX_FILE_BYTES) {
+        const ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "");
+        const orig = await fileItem(blob, { name: `photo.${ext}`, original: true });
+        items.push(orig);
+        meta.original = orig.nonce;
+        meta.osize = blob.size;
+      }
       const shown = new Blob([img.bytes], { type: img.mime });
-      await sendClip({ k: "image", mime: img.mime, w: img.w, h: img.h }, img.bytes, true,
-        { kind: "image", mime: img.mime, w: img.w, h: img.h, size: img.bytes.byteLength, blob: shown, url: URL.createObjectURL(shown) });
-    } catch (e) {
-      toast(e && e.message ? e.message : "That image couldn't be read.");
-    }
+      items.push({ nonce: nonce(), meta, bytes: img.bytes, inline: true,
+        preview: { kind: "image", mime: img.mime, w: img.w, h: img.h, size: img.bytes.byteLength, blob: shown, url: URL.createObjectURL(shown), osize: meta.osize || 0 } });
+      return items;
+    });
   }
   // Any file: the room keeps it, and the other devices download it when
   // someone taps Download.
-  const isShownImage = f => IMAGE_TYPES.includes(f.type);
-  async function sendFile(file) {
+  function sendFile(file) {
     if (!room || !unlocked()) return;
     if (!file.size) return toast("That file is empty.");
     if (file.size > MAX_FILE_BYTES) return toast(`That file is over the ${MAX_FILE_BYTES / 1024 / 1024} MB limit.`);
-    let bytes;
-    try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return toast("That file couldn't be read."); }
-    const name = cleanFileName(file.name), mime = file.type || "";
-    await sendClip({ k: "file", name, mime }, bytes, false, { kind: "file", name, mime, size: file.size });
+    enqueue(async () => [await fileItem(file)]);
   }
   // A picked, pasted or dropped file: a picture is shown in the room (and
   // made smaller if need be); anything else goes as a file.
-  const sendAny = f => isShownImage(f) ? sendImage(f) : sendFile(f);
+  const sendAny = f => f.type.startsWith("image/") ? sendImage(f) : sendFile(f);
   // How far a file still on its way has got.
   function sendingText(op) {
     const r = room;
@@ -934,11 +972,11 @@
   // JPEG) until it fits.
   async function prepareImage(blob) {
     let bmp;
-    try { bmp = await createImageBitmap(blob); } catch { throw new Error("That image couldn't be read."); }
+    try { bmp = await createImageBitmap(blob); } catch { throw Object.assign(new Error("That image couldn't be read."), { unreadable: true }); }
     const w0 = bmp.width, h0 = bmp.height;
     if (IMAGE_TYPES.includes(blob.type) && blob.size <= MAX_PICTURE_BYTES && Math.max(w0, h0) <= MAX_IMAGE_SIDE * 2) {
       bmp.close?.();
-      return { mime: blob.type, w: w0, h: h0, bytes: await blobBytes(blob) };
+      return { mime: blob.type, w: w0, h: h0, bytes: await blobBytes(blob), shrunk: false };
     }
     let scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(w0, h0));
     const canvas = document.createElement("canvas");
@@ -954,7 +992,7 @@
         if (!out || out.type !== "image/webp") out = await canvasBlob(canvas, "image/jpeg", q);
         if (out && out.size <= MAX_PICTURE_BYTES) {
           bmp.close?.();
-          return { mime: out.type, w, h, bytes: await blobBytes(out) };
+          return { mime: out.type, w, h, bytes: await blobBytes(out), shrunk: true };
         }
       }
     }
@@ -1040,8 +1078,8 @@
   // ---------- downloading a file ----------
   // Fetched (the server only answers this page), decrypted here, then handed
   // to the browser to save under its own name.
-  async function downloadFile(c, btn) {
-    const label = pct => iconLabel(btn, "download", pct == null ? "Download" : `${pct}%`);
+  async function downloadFile(c, btn, idle = "Download") {
+    const label = pct => iconLabel(btn, "download", pct == null ? idle : `${pct}%`);
     btn.disabled = true;
     label(0);
     try {
@@ -1064,7 +1102,11 @@
       for (const p of parts) { sealed.set(p, at); at += p.byteLength; }
       let bytes;
       try { bytes = await unseal(r, sealed); } catch { throw new Error("That file couldn't be decrypted."); }
-      const url = URL.createObjectURL(new Blob([bytes], { type: c.mime || "application/octet-stream" }));
+      // Always as plain bytes, whatever type the sender gave: a browser that
+      // opened the file instead of saving it (ignoring `download`) must not
+      // run a sent HTML or SVG file as part of this site. The name's
+      // extension still tells the device what it is.
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
       const a = Object.assign(document.createElement("a"), { href: url, download: c.name });
       document.body.append(a);
       a.click();
@@ -1119,6 +1161,7 @@
   const flashIds = new Set();
   try { localStorage.removeItem("clipboard.autoCopy"); } catch {} // the old auto-copy setting
   function arrived(c) {
+    if (c.kind === "file" && c.original) return; // shown through its picture
     flashIds.add(c.id);
     setTimeout(() => { flashIds.delete(c.id); clipEls.get("c" + c.id)?.classList.remove("new"); }, 1800);
     if (document.hidden && room) { room.unseen++; updateTitle(); }
@@ -1152,6 +1195,9 @@
   // fixed-width font; everything else in the page's own.
   const looksLikeCode = s => /\n[ \t]+\S/.test(s) || (s.includes("\n") && /[{};]\s*$/m.test(s)) || /^\s*(\$ |#!|<\?|<\/?[a-z][\w-]*[\s>]|SELECT |import |def |function |(sudo|ssh|scp|git|npm|npx|pnpm|yarn|cd|ls|curl|wget|brew|docker|kubectl|python3?|pip3?|cargo) \S)/i.test(s) || (!/\s/.test(s.trim()) && s.trim().length > 32 && !httpUrl(s));
 
+  // The full-size original a picture links to, if it's in the room.
+  const originalOf = c => c.original && room ? [...room.clips.values()].find(o => o.kind === "file" && o.nonce === c.original) || null : null;
+
   function clipEl(c, pending) {
     const card = el("article", "clip" + (pending ? " pending" : ""));
     const meta = el("div", "meta");
@@ -1177,7 +1223,7 @@
       pic.append(img);
       pic.onclick = () => { $("viewerImg").src = img.src; $("viewer").showModal(); };
       body.append(pic);
-      card.append(el("div", "foot", (c.w && c.h ? `${c.w} × ${c.h} · ` : "") + fmtBytes(c.size)));
+      card.append(el("div", "foot", (c.w && c.h ? `${c.w} × ${c.h} · ` : "") + fmtBytes(c.size) + (c.osize ? ` · full size ${fmtBytes(c.osize)}` : "")));
     } else if (c.kind === "file") {
       const box = el("div", "file"), info = el("div", "grow");
       info.append(el("b", "", c.name), el("span", "", `${fmtBytes(c.size)} · ${fileType(c)}`));
@@ -1222,7 +1268,19 @@
       open.append(icon("open"));
       acts.append(open);
     }
-    acts.append(iconButton("trash", "Delete for everyone in the room", () => send({ t: "delete", id: c.id }), "icon warn"));
+    const orig = c.kind === "image" && c.original ? originalOf(c) : null;
+    acts.append(iconButton("trash", "Delete for everyone in the room", () => {
+      send({ t: "delete", id: c.id });
+      if (orig) send({ t: "delete", id: orig.id }, true);
+    }, "icon warn"));
+    if (orig) {
+      const full = el("button", "ghost small copy");
+      full.type = "button";
+      full.title = `Download the original (${fmtBytes(orig.size)})`;
+      iconLabel(full, "download", "Full size");
+      full.onclick = () => downloadFile(originalOf(c) || orig, full, "Full size");
+      acts.append(full);
+    }
     if (c.kind === "file") {
       const dl = el("button", "ghost small copy");
       dl.type = "button";
@@ -1291,9 +1349,12 @@
     $("composer").hidden = gone;
 
     // the clips, newest first: ones still sending on top
+    // (A full-size original isn't listed on its own: its picture's Full size
+    // button is how to get it, and deleting the picture deletes it too.)
+    const shown = [...r.clips.values()].filter(c => !(c.kind === "file" && c.original));
     const want = [];
-    for (const op of [...r.outbox.values()].reverse()) want.push(["p" + op.nonce, { ...op.preview }, true]);
-    for (const c of [...r.clips.values()].sort((a, b) => b.id - a.id)) want.push(["c" + c.id, c, false]);
+    for (const op of [...r.outbox.values()].reverse()) if (!op.preview?.original) want.push(["p" + op.nonce, { ...op.preview }, true]);
+    for (const c of shown.sort((a, b) => b.id - a.id)) want.push(["c" + c.id, c, false]);
     const keep = new Set(want.map(w => w[0]));
     for (const [k, e] of clipEls) if (!keep.has(k)) { e.remove(); clipEls.delete(k); }
     let prev = null;
@@ -1306,7 +1367,7 @@
       prev = e;
     }
     $("listHead").hidden = gone || (!want.length && r.status !== "live");
-    $("clipCount").textContent = r.clips.size ? String(r.clips.size) : "";
+    $("clipCount").textContent = shown.length ? String(shown.length) : "";
     $("clearBtn").disabled = !r.clips.size;
 
     // empty, or gone
