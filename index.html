@@ -12,8 +12,17 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121418" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f5f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1318" media="(prefers-color-scheme: dark)">
+<!-- Light or dark before the first paint, so the page never flashes the wrong one:
+     the choice kept on this device ("light" / "dark"), else the device's own setting. -->
+<script>
+  try {
+    const t = JSON.parse(localStorage.getItem("clipboard.theme"));
+    document.documentElement.dataset.theme = t === "light" || t === "dark" ? t
+      : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  } catch { document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; }
+</script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Clipboard">
 <!-- Link previews (WhatsApp, iMessage, Slack, X...). Crawlers need absolute URLs. -->
@@ -34,19 +43,23 @@
      - Controls: one height (--h-md, or --h-sm for .small), one radius (--r-md).
        A card has at most one filled .btn (its main action); the rest are
        .ghost, destructive ones .danger, quiet ones .link or .icon.
-     - Colour means one thing each: accent = selected / focused / new;
-       hit = live / done; warn = destructive or an error; wait = in progress.
+     - Colour means one thing each: accent (the app icon's blue) = the main
+       action, selected / focused / new; hit = live / done; warn = destructive
+       or an error; wait = in progress. Neutrals lean slightly cool, like the icon.
+     - Light or dark: <html data-theme>, set in <head> from the choice kept on
+       this device or the device's own setting (see applyTheme).
      ========================================================================== */
   :root {
-    --bg: #f4f5f7;
+    color-scheme: light;
+    --bg: #f2f5f9;
     --card: #ffffff;
-    --text: #1b1f24;
-    --muted: #616a76;
-    --faint: #8f98a3;
-    --border: #e2e5e9;
-    --accent: #4f46e5;
-    --accent-soft: #eceafd;
-    --primary: #1b1f24;
+    --text: #141c27;
+    --muted: #5d6878;
+    --faint: #8d97a5;
+    --border: #dfe5ec;
+    --accent: #0064e6;
+    --accent-soft: #e6f0ff;
+    --primary: #0064e6;
     --primary-ink: #ffffff;
     --hit: #1f9d55;
     --hit-soft: #e6f6ec;
@@ -73,33 +86,34 @@
     --h-sm: 2.25rem;
     --h-md: 2.75rem;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #121418;
-      --card: #1b1e24;
-      --text: #eef0f3;
-      --muted: #9aa3ae;
-      --faint: #6d7682;
-      --border: #2c3139;
-      --accent: #8b83ff;
-      --accent-soft: #29274a;
-      --primary: #eef0f3;
-      --primary-ink: #121418;
-      --hit: #3ecf7a;
-      --hit-soft: #183229;
-      --warn: #fb923c;
-      --warn-soft: #3a2519;
-      --wait: #f2a53c;
-      --wait-soft: #3a2e17;
-      --shadow: 0 1px 3px rgba(0,0,0,.45);
-    }
+  :root[data-theme=dark] {
+    color-scheme: dark;
+    --bg: #0f1318;
+    --card: #1a1f27;
+    --text: #edf1f6;
+    --muted: #9aa4b2;
+    --faint: #6b7584;
+    --border: #2a313b;
+    --accent: #4da3ff;
+    --accent-soft: #152a44;
+    --primary: #1a6fe6;
+    --primary-ink: #ffffff;
+    --hit: #3ecf7a;
+    --hit-soft: #183229;
+    --warn: #fb923c;
+    --warn-soft: #3a2519;
+    --wait: #f2a53c;
+    --wait-soft: #3a2e17;
+    --shadow: 0 1px 3px rgba(0,0,0,.45);
   }
 
   /* ---------- base ---------- */
   * { box-sizing: border-box; }
+  .theming *, .theming *::before, .theming *::after { transition: none !important; } /* switch light/dark in one go */
   [hidden] { display: none !important; }
   html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs-md)/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+  body { margin: 0; color: var(--text); min-height: 100vh;
+    background: radial-gradient(1100px 380px at 50% -160px, color-mix(in srgb, var(--accent) 9%, transparent), transparent) no-repeat, var(--bg); font: var(--fs-md)/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
   main { max-width: 680px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); }
   .card { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 18px; margin-bottom: 12px; }
   .muted { color: var(--muted); }
@@ -283,7 +297,8 @@
 
   /* ---------- toast & dialogs ---------- */
   .toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
-    background: var(--primary); color: var(--primary-ink); padding: 10px 16px; border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+    background: color-mix(in srgb, var(--text) 82%, transparent); color: var(--bg); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6);
+    padding: 10px 16px; border-radius: var(--r-pill); box-shadow: var(--shadow-pop), inset 0 0 0 1px rgba(255,255,255,.12);
     font-size: var(--fs-sm); font-weight: 500; max-width: calc(100% - 32px); width: max-content; transition: opacity .2s, transform .2s; z-index: 30; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   dialog { border: 0; border-radius: var(--r-lg); padding: 20px; background: var(--card); color: var(--text); box-shadow: var(--shadow-pop); max-width: min(380px, calc(100% - 32px)); }
@@ -316,6 +331,7 @@
     <a class="brand" href="./" id="brand"><img src="icon.svg" alt="">Clipboard</a>
     <span class="grow"></span>
     <span class="pill" id="status" hidden aria-live="polite"><span class="dot"></span><span id="statusText"></span></span>
+    <button class="icon" id="themeBtn" type="button"></button>
   </header>
 
   <!-- ---------- home ---------- -->
@@ -422,6 +438,7 @@
   const CODE_ALPHABET = "34679ACDEFGHJKMNPQRTUVWXY", CODE_LEN = 10;
   const CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{10}$/, OLD_CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{6}$/;
   const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", MINE_KEY = "clipboard.mine.", VIEW_KEY = "clipboard.view";
+  const THEME_KEY = "clipboard.theme"; // also read by the script in <head>
   const PING_FRAME = '{"t":"ping"}', PING_MS = 25000, QUIET_MS = 60000;
   const FULL_RETRY_MS = 15000, BUSY_RETRY_MS = 60000, LOOKUP_MS = 4000;
   // What the server takes (worker/src/model.ts).
@@ -458,6 +475,9 @@
     inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
     grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     list: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6L6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   };
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1378,6 +1398,32 @@
     showView();
   };
   showView();
+
+  // Light or dark: "auto" follows the device, or the choice kept on this
+  // device. The button steps Auto → Light → Dark.
+  const THEMES = { auto: ["auto", "Auto (matches your device)"], light: ["sun", "Light"], dark: ["moon", "Dark"] };
+  const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+  let theme = store.get(THEME_KEY, "auto");
+  if (!THEMES[theme]) theme = "auto";
+  function applyTheme() {
+    const dark = theme === "dark" || (theme === "auto" && darkQuery.matches), root = document.documentElement;
+    root.classList.add("theming");
+    root.dataset.theme = dark ? "dark" : "light";
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theming")));
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = bg;
+    const [ico, name] = THEMES[theme], b = $("themeBtn");
+    b.replaceChildren(icon(ico));
+    b.title = `Theme: ${name}`;
+    b.setAttribute("aria-label", `Theme: ${name}. Change it`);
+  }
+  $("themeBtn").onclick = () => {
+    theme = { auto: "light", light: "dark", dark: "auto" }[theme];
+    if (theme === "auto") { try { localStorage.removeItem(THEME_KEY); } catch {} } else store.set(THEME_KEY, theme);
+    applyTheme();
+  };
+  darkQuery.addEventListener("change", () => { if (theme === "auto") applyTheme(); });
+  applyTheme();
 
   const STATUS = { live: ["on", "Live"], connecting: ["wait", "Connecting"], reconnecting: ["wait", "Reconnecting"], offline: ["off", "Offline"], gone: ["off", "Room closed"] };
   function render() {
