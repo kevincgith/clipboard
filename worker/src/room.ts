@@ -7,9 +7,12 @@
 // sent straight on to every device in the room, the sender included (that
 // echo is how the sender knows it arrived). A file's bytes aren't sent on:
 // devices are told about it, and download it from here when someone asks.
+//
+// All of it is ciphertext (see model.ts): the room is keyed by an id the
+// page derives from the room code, and never sees the code or the key.
 
 import { DurableObject } from "cloudflare:workers";
-import { CHUNK_BYTES, DEFAULT_NAME, MAX_FILE_BYTES, parseFileFrame, parseOp, Refusal, utf8Bytes, type Clip, type FileOp, type ImageType, type Op } from "./model";
+import { CHUNK_BYTES, joinFrame, parseClipFrame, parseOp, Refusal, type Clip, type ClipOp, type Op } from "./model";
 import type { Env } from "./index";
 
 // Open connections per room.
@@ -34,7 +37,7 @@ const RATE_STRIKES = 15;
 const PING = JSON.stringify({ t: "ping" });
 const PONG = JSON.stringify({ t: "pong" });
 
-// v: the storage layout (2: files).
+// v: the storage layout (3: end-to-end encrypted).
 interface Meta {
   code: string;
   created: number;
@@ -53,73 +56,51 @@ interface Conn {
 
 type Row = {
   id: number;
-  kind: "text" | "image" | "file";
-  body: string;
-  mime: string | null;
-  w: number | null;
-  h: number | null;
-  name: string | null;
+  meta: string;
+  inline: number;
+  data: ArrayBuffer | null;
+  size: number;
   by: string;
   src: string;
   at: number;
-  size: number;
   nonce: string | null;
 };
 
-// A text clip's text or an image's base64 is in `body`; a file's bytes are
-// in `chunks`, CHUNK_BYTES a row.
+// An inline clip's encrypted body is in `data`; a file's is in `chunks`,
+// CHUNK_BYTES a row. `by` is the sender's name, encrypted.
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS clips (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL,
-    body TEXT NOT NULL,
-    mime TEXT,
-    w INTEGER,
-    h INTEGER,
+    meta TEXT NOT NULL,
+    inline INTEGER NOT NULL,
+    data BLOB,
+    size INTEGER NOT NULL,
     by TEXT NOT NULL,
     src TEXT NOT NULL,
     at INTEGER NOT NULL,
-    size INTEGER NOT NULL,
-    nonce TEXT UNIQUE,
-    name TEXT
+    nonce TEXT UNIQUE
   )`,
   "CREATE TABLE IF NOT EXISTS chunks (clip INTEGER NOT NULL, seq INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (clip, seq))",
 ];
-const LAYOUT = 2;
+const LAYOUT = 3;
 
 function toClip(r: Row): Clip {
-  const base = { id: r.id, by: r.by, from: r.src, at: r.at, ...(r.nonce && { nonce: r.nonce }) };
-  switch (r.kind) {
-    case "text":
-      return { ...base, kind: "text", text: r.body };
-    case "image":
-      return { ...base, kind: "image", mime: r.mime as ImageType, data: r.body, w: r.w!, h: r.h! };
-    case "file":
-      return { ...base, kind: "file", name: r.name ?? "file", mime: r.mime ?? "application/octet-stream", size: r.size };
-  }
+  return { id: r.id, meta: r.meta, inline: !!r.inline, size: r.size, by: r.by, from: r.src, at: r.at, ...(r.nonce && { nonce: r.nonce }) };
 }
 
-// A Content-Disposition that keeps the file's own name, with an ASCII one
-// for old clients.
-function attachment(name: string): string {
-  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
-}
+// A clip as a binary message: its JSON, then (inline) its encrypted body.
+const clipFrame = (r: Row) => joinFrame({ t: "clip", clip: toClip(r) }, r.inline && r.data ? new Uint8Array(r.data) : undefined);
 
-// The room's meta (null: no such room), its storage first brought up to the
-// current layout if it was made before files.
-export async function upgrade(storage: DurableObjectStorage): Promise<Meta | null> {
+// The room's meta (null: no such room). A room made before rooms were
+// encrypted holds readable clips under a short code: it's emptied and
+// removed instead (its code is returned as `wiped`, to take it off the
+// budget), and its page is told it's gone.
+export async function upgrade(storage: DurableObjectStorage): Promise<{ meta: Meta | null; wiped?: string }> {
   const meta = (await storage.get<Meta>("meta")) ?? null;
-  if (!meta || (meta.v ?? 1) >= LAYOUT) return meta;
-  try {
-    storage.sql.exec("ALTER TABLE clips ADD COLUMN name TEXT");
-  } catch {
-    // already there
-  }
-  for (const s of SCHEMA) storage.sql.exec(s);
-  meta.v = LAYOUT;
-  await storage.put("meta", meta);
-  return meta;
+  if (!meta || (meta.v ?? 1) >= LAYOUT) return { meta };
+  await storage.deleteAlarm();
+  await storage.deleteAll();
+  return { meta: null, wiped: meta.code };
 }
 
 export class Room extends DurableObject<Env> {
@@ -128,11 +109,12 @@ export class Room extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
-    // Only a read, for a code that isn't a room: looking one up must not
-    // leave storage behind. The tables are made when the room is (or, for a
-    // room made before files, the first time it wakes now).
+    // Only a read, for an id that isn't a room: looking one up must not
+    // leave storage behind. The tables are made when the room is.
     void ctx.blockConcurrencyWhile(async () => {
-      this.meta = await upgrade(ctx.storage);
+      const { meta, wiped } = await upgrade(ctx.storage);
+      this.meta = meta;
+      if (wiped) await this.budget.record(wiped, 0).catch(() => {});
     });
   }
 
@@ -146,8 +128,8 @@ export class Room extends DurableObject<Env> {
 
   // ---- Called by the Worker -------------------------------------------------
 
-  // A fresh random code: true if the room is new (and now exists), false if
-  // the code is taken.
+  // A new room's id (the page made it from a fresh random code): true if the
+  // room is new (and now exists), false if the id is taken.
   async create(code: string): Promise<boolean> {
     if (this.meta) return false;
     const now = Date.now();
@@ -178,12 +160,12 @@ export class Room extends DurableObject<Env> {
     if (this.ctx.getWebSockets().length >= MAX_CONNECTIONS) return new Response("this room is full", { status: 503 });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    const conn: Conn = { id: crypto.randomUUID().slice(0, 8), name: DEFAULT_NAME, tokens: RATE_BURST, at: Date.now(), strikes: 0 };
+    const conn: Conn = { id: crypto.randomUUID().slice(0, 8), name: "", tokens: RATE_BURST, at: Date.now(), strikes: 0 };
     server.serializeAttachment(conn);
     // The room, then each clip oldest first (one message each, so no message
     // gets too big), then "synced": the page now has all of it.
-    this.send(server, { t: "room", code: meta.code, you: conn.id, peers: this.peers(), ttl: CLIP_TTL_MS, maxFile: MAX_FILE_BYTES });
-    for (const r of this.sql.exec<Row>("SELECT * FROM clips ORDER BY id")) this.send(server, { t: "clip", clip: toClip(r) });
+    this.send(server, { t: "room", you: conn.id, peers: this.peers(), ttl: CLIP_TTL_MS });
+    for (const r of this.sql.exec<Row>("SELECT * FROM clips ORDER BY id")) this.sendRaw(server, clipFrame(r));
     this.send(server, { t: "synced" });
     this.broadcastPeers();
     meta.used = Date.now();
@@ -194,7 +176,7 @@ export class Room extends DurableObject<Env> {
 
   // A file, read out of its rows one at a time as the download goes.
   private download(id: number): Response {
-    const row = this.sql.exec<Row>("SELECT * FROM clips WHERE id = ? AND kind = 'file'", id).toArray()[0];
+    const row = this.sql.exec<Row>("SELECT * FROM clips WHERE id = ? AND inline = 0", id).toArray()[0];
     if (!row) return new Response("no such file", { status: 404 });
     let seq = 0;
     const body = new ReadableStream<Uint8Array>({
@@ -206,11 +188,10 @@ export class Room extends DurableObject<Env> {
     });
     return new Response(body, {
       headers: {
-        // Never served as what it says it is: a page on this domain could
-        // otherwise run whatever someone uploaded.
+        // Ciphertext: the page decrypts it and saves it under its real name.
         "Content-Type": "application/octet-stream",
         "Content-Length": String(row.size),
-        "Content-Disposition": attachment(row.name ?? "file"),
+        "Content-Disposition": `attachment; filename="clip-${row.id}.bin"`,
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "Cache-Control": "no-store",
@@ -224,9 +205,9 @@ export class Room extends DurableObject<Env> {
     if (!this.meta) return ws.close(1011, "no such room");
     if (frame === PING) return ws.send(PONG);
     if (!this.admit(ws, frame)) return;
-    let op: Op | FileOp | null;
+    let op: Op | ClipOp | null;
     try {
-      op = typeof frame === "string" ? parseOp(frame) : parseFileFrame(frame);
+      op = typeof frame === "string" ? parseOp(frame) : parseClipFrame(frame);
     } catch (e) {
       if (!(e instanceof Refusal)) throw e;
       return this.send(ws, { t: "error", message: e.message, nonce: e.nonce ?? nonceIn(frame) });
@@ -234,9 +215,7 @@ export class Room extends DurableObject<Env> {
     if (!op) return this.send(ws, { t: "error", message: "That message wasn't understood. Reload the page." });
     const conn = ws.deserializeAttachment() as Conn;
     switch (op.t) {
-      case "text":
-      case "image":
-      case "file":
+      case "clip":
         return this.add(ws, conn, op);
       case "delete": {
         const gone = this.remove("id = ?", op.id);
@@ -255,37 +234,33 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private async add(ws: WebSocket, conn: Conn, op: Extract<Op, { t: "text" | "image" }> | FileOp) {
+  private async add(ws: WebSocket, conn: Conn, op: ClipOp) {
     // Sent again after a dropped connection: it's already here.
     if (op.nonce) {
       const had = this.sql.exec<Row>("SELECT * FROM clips WHERE nonce = ?", op.nonce).toArray()[0];
-      if (had) return this.send(ws, { t: "clip", clip: toClip(had) });
+      if (had) return this.sendRaw(ws, clipFrame(had));
     }
-    const body = op.t === "text" ? op.text : op.t === "image" ? op.data : "";
-    const size = op.t === "file" ? op.bytes.byteLength : utf8Bytes(body);
-    // A file needs room in Clipboard as a whole first (counted before this
-    // room makes space by letting old clips go, so it errs on the safe side).
-    if (op.t === "file" && !(await this.budget.reserve(this.meta!.code, this.totalBytes() + size)))
-      return this.send(ws, { t: "error", message: "Clipboard is out of space right now. Try a smaller file, or try again later.", nonce: op.nonce });
+    const size = op.body.byteLength;
+    // Room in Clipboard as a whole first (counted before this room makes
+    // space by letting old clips go, so it errs on the safe side).
+    if (!(await this.budget.reserve(this.meta!.code, this.totalBytes() + size)))
+      return this.send(ws, { t: "error", message: "Clipboard is out of space right now. Try something smaller, or try again later.", nonce: op.nonce });
     const row = this.sql
       .exec<Row>(
-        "INSERT INTO clips (kind, body, mime, w, h, name, by, src, at, size, nonce) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
-        op.t,
-        body,
-        op.t === "text" ? null : op.mime,
-        op.t === "image" ? op.w : null,
-        op.t === "image" ? op.h : null,
-        op.t === "file" ? op.name : null,
+        "INSERT INTO clips (meta, inline, data, size, by, src, at, nonce) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+        op.meta,
+        op.inline ? 1 : 0,
+        op.inline ? op.body.slice().buffer : null,
+        size,
         conn.name,
         conn.id,
         Date.now(),
-        size,
         op.nonce ?? null,
       )
       .one();
-    if (op.t === "file")
+    if (!op.inline)
       for (let seq = 0, at = 0; at < size; seq++, at += CHUNK_BYTES)
-        this.sql.exec("INSERT INTO chunks (clip, seq, data) VALUES (?, ?, ?)", row.id, seq, op.bytes.slice(at, at + CHUNK_BYTES).buffer);
+        this.sql.exec("INSERT INTO chunks (clip, seq, data) VALUES (?, ?, ?)", row.id, seq, op.body.slice(at, at + CHUNK_BYTES).buffer);
     // Keep the newest MAX_CLIPS, within MAX_ROOM_BYTES (the clip just added
     // always stays).
     const dropped: number[] = [];
@@ -295,7 +270,7 @@ export class Room extends DurableObject<Env> {
       dropped.push(...this.remove("id = (SELECT MIN(id) FROM clips)"));
     }
     if (dropped.length) this.broadcast({ t: "deleted", ids: dropped });
-    this.broadcast({ t: "clip", clip: toClip(row) });
+    this.broadcastRaw(clipFrame(row));
     await this.report();
     await this.touch();
   }
@@ -388,7 +363,10 @@ export class Room extends DurableObject<Env> {
   }
 
   private broadcast(msg: object, except?: WebSocket) {
-    const text = JSON.stringify(msg);
+    this.broadcastRaw(JSON.stringify(msg), except);
+  }
+
+  private broadcastRaw(text: string | ArrayBuffer, except?: WebSocket) {
     for (const s of this.ctx.getWebSockets()) {
       if (s === except) continue;
       try {
@@ -400,8 +378,12 @@ export class Room extends DurableObject<Env> {
   }
 
   private send(ws: WebSocket, msg: object) {
+    this.sendRaw(ws, JSON.stringify(msg));
+  }
+
+  private sendRaw(ws: WebSocket, msg: string | ArrayBuffer) {
     try {
-      ws.send(JSON.stringify(msg));
+      ws.send(msg);
     } catch {
       // closing - its close handler tidies up
     }

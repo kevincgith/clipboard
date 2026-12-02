@@ -1,15 +1,18 @@
 // The Worker's front door. It answers these and hands the rest to the room's
 // Durable Object:
 //
-//   POST /rooms             make a room; answers 201 {"code": "3AC9XK"}
-//   GET  /rooms/:code       {code, devices, full}, or 404
-//   GET  /rooms/:code/ws    the room's WebSocket (Upgrade: websocket)
-//   GET  /rooms/:code/files/:id   a file clip's bytes, as a download
+//   POST /rooms             make a room; body {"id": "<32 hex>"}; answers 201, or 409 if the id is taken
+//   GET  /rooms/:id         {code, devices, full}, or 404
+//   GET  /rooms/:id/ws      the room's WebSocket (Upgrade: websocket)
+//   GET  /rooms/:id/files/:clip   a file clip's (encrypted) bytes
+//
+// A room's id is derived from its code in the browser (see model.ts); the
+// code itself, the key, never comes here.
 //   GET  /health            "ok"
 //
 // Only the pages in ALLOWED_ORIGINS, and localhost, may use the room routes.
 
-import { CODE_ALPHABET, CODE_LENGTH } from "./model";
+import { ID_RE } from "./model";
 import { Budget } from "./budget";
 import { Room } from "./room";
 
@@ -42,23 +45,28 @@ export function isAllowedOrigin(origin: string | null, allowed: string): boolean
     .includes(origin);
 }
 
-// Codes in any case, with spaces or dashes tolerated; null if it can't be one.
-export function normalizeCode(s: string): string | null {
-  const code = s.toUpperCase().replace(/[\s-]/g, "");
-  return code.length === CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c)) ? code : null;
-}
+// A room id, or null if it can't be one.
+export const roomId = (s: unknown): string | null => (typeof s === "string" && ID_RE.test(s) ? s : null);
 
-// Uniform over the alphabet: bytes past the last whole multiple are skipped.
-export function randomCode(): string {
-  const n = CODE_ALPHABET.length;
-  const limit = 256 - (256 % n);
-  let code = "";
-  while (code.length < CODE_LENGTH) {
-    for (const b of crypto.getRandomValues(new Uint8Array(16))) {
-      if (b < limit && code.length < CODE_LENGTH) code += CODE_ALPHABET[b % n];
+// A small body as text, or null if it's over `max` bytes: found out without
+// reading any more of it than that.
+async function readBody(request: Request, max: number): Promise<string | null> {
+  if (Number(request.headers.get("Content-Length")) > max) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(max);
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (size + value.byteLength > max) {
+      await reader.cancel();
+      return null;
     }
+    bytes.set(value, size);
+    size += value.byteLength;
   }
-  return code;
+  return new TextDecoder().decode(bytes.subarray(0, size));
 }
 
 // Whether this address is within `limiter`'s rate (a request with no address
@@ -88,14 +96,18 @@ export default {
       if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) return json({ error: "origin not allowed" }, 403);
       const h = cors(origin!);
       if (request.method === "OPTIONS")
-        return new Response(null, { status: 204, headers: { ...h, "Access-Control-Allow-Methods": "POST", "Access-Control-Max-Age": "86400" } });
+        return new Response(null, { status: 204, headers: { ...h, "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" } });
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { Allow: "POST", ...h });
       if (!(await within(env.CREATE_LIMIT, request))) return json({ error: "Too many rooms made - try again in a minute." }, 429, { "Retry-After": "60", ...h });
-      for (let i = 0; i < 5; i++) {
-        const code = randomCode();
-        if (await env.ROOMS.getByName(code).create(code)) return json({ code }, 201, h);
+      let id: string | null = null;
+      try {
+        const text = await readBody(request, 256);
+        id = text ? roomId(JSON.parse(text).id) : null;
+      } catch {
+        // not JSON
       }
-      return json({ error: "no free code, try again" }, 503, h);
+      if (!id) return json({ error: "bad room id" }, 400, h);
+      return (await env.ROOMS.getByName(id).create(id)) ? json({ ok: true }, 201, h) : json({ error: "taken" }, 409, h);
     }
 
     const info = url.pathname.match(/^\/rooms\/([^/]+)$/);
@@ -104,8 +116,8 @@ export default {
       const h = cors(origin!);
       if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { Allow: "GET", ...h });
       if (!(await within(env.OPEN_LIMIT, request))) return json({ error: "Too many tries - wait a minute." }, 429, { "Retry-After": "60", ...h });
-      const code = normalizeCode(info[1]);
-      const room = code ? await env.ROOMS.getByName(code).info() : null;
+      const id = roomId(info[1]);
+      const room = id ? await env.ROOMS.getByName(id).info() : null;
       return room ? json(room, 200, h) : json({ error: "no such room" }, 404, h);
     }
 
@@ -115,9 +127,9 @@ export default {
       if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
         return new Response("expected a WebSocket upgrade", { status: 426, headers: { Upgrade: "websocket" } });
       if (!(await within(env.OPEN_LIMIT, request))) return new Response("too many tries - wait a minute", { status: 429 });
-      const code = normalizeCode(ws[1]);
-      if (!code) return new Response("no such room", { status: 404 });
-      return env.ROOMS.getByName(code).fetch(request);
+      const id = roomId(ws[1]);
+      if (!id) return new Response("no such room", { status: 404 });
+      return env.ROOMS.getByName(id).fetch(request);
     }
 
     const file = url.pathname.match(/^\/rooms\/([^/]+)\/files\/(\d{1,15})$/);
@@ -126,9 +138,9 @@ export default {
       const h = cors(origin!);
       if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { Allow: "GET", ...h });
       if (!(await within(env.OPEN_LIMIT, request))) return json({ error: "Too many tries - wait a minute." }, 429, { "Retry-After": "60", ...h });
-      const code = normalizeCode(file[1]);
-      if (!code) return json({ error: "no such room" }, 404, h);
-      const res = await env.ROOMS.getByName(code).fetch(new Request(`https://room/files/${file[2]}`));
+      const id = roomId(file[1]);
+      if (!id) return json({ error: "no such room" }, 404, h);
+      const res = await env.ROOMS.getByName(id).fetch(new Request(`https://room/files/${file[2]}`));
       const out = new Response(res.body, res);
       for (const [k, v] of Object.entries(h)) out.headers.set(k, v);
       out.headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Disposition");

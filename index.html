@@ -180,6 +180,8 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
   .pill.wait .dot { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .3; } }
+  .sealed { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: var(--fs-xs); color: var(--muted); }
+  .sealed svg.i { width: 14px; height: 14px; color: var(--hit); }
   .devices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); background: var(--bg); font-size: var(--fs-xs); font-weight: 600; }
   .chip svg.i { width: 14px; height: 14px; color: var(--muted); }
@@ -280,7 +282,7 @@
   <section id="home" hidden>
     <div class="card hero">
       <h1>Paste on one device,<br>see it on the other.</h1>
-      <p class="lede">A shared clipboard for your phone, laptop and anyone you give the code to. No app, no account.</p>
+      <p class="lede">A shared clipboard for your phone, laptop and anyone you give the code to. No app, no account, and end-to-end encrypted.</p>
       <ol class="steps">
         <li><span class="n">1</span><span>Open a room on this device.</span></li>
         <li><span class="n">2</span><span>On the other device, open this page and enter the room's code, or open its link.</span></li>
@@ -311,6 +313,7 @@
         <button class="ghost small" id="inviteBtn" type="button"></button>
       </div>
       <div class="devices" id="devices"></div>
+      <p class="sealed" id="sealed" title="The room code is the key. It stays on your devices: the server only ever gets scrambled data."></p>
       <div class="invite" id="invite" hidden>
         <p id="inviteText"></p>
         <div class="url">
@@ -342,7 +345,7 @@
     <div class="empty" id="empty" hidden></div>
 
     <footer class="note">
-      <p>Anyone with the room code can see and delete what's in the room, so don't paste passwords. Clips are deleted 24 hours after they're posted, and a room 30 days after it was last used. A room keeps its newest 30 clips.</p>
+      <p>Everything in a room is end-to-end encrypted. The room code is the key: it stays on your devices, and the server only ever gets scrambled data. Anyone with the code can see and delete what's in the room, so share it only with people you trust. Clips are deleted 24 hours after they're posted, and a room 30 days after it was last used. A room keeps its newest 30 clips.</p>
     </footer>
   </section>
 
@@ -369,15 +372,18 @@
   const API = ["localhost", "127.0.0.1"].includes(location.hostname)
     ? `http://${location.hostname}:8788`
     : "https://clipboard-api.kevinlhc.com";
-  const CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{6}$/;
+  // Room codes: 10 characters with no look-alikes (no 0/O, 1/I/L, 2/Z, 5/S,
+  // 8/B), about 46 bits. The code is the room's key: see "end-to-end
+  // encryption" below.
+  const CODE_ALPHABET = "34679ACDEFGHJKMNPQRTUVWXY", CODE_LEN = 10;
+  const CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{10}$/, OLD_CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{6}$/;
   const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", MINE_KEY = "clipboard.mine.";
   const PING_FRAME = '{"t":"ping"}', PING_MS = 25000, QUIET_MS = 60000;
   const FULL_RETRY_MS = 15000, BUSY_RETRY_MS = 60000, LOOKUP_MS = 4000;
   // What the server takes (worker/src/model.ts).
-  const MAX_TEXT_BYTES = 256 * 1024, MAX_IMAGE_CHARS = 900000;
+  const MAX_TEXT_BYTES = 256 * 1024, MAX_PICTURE_BYTES = 1000000, MAX_FILE_BYTES = 20 * 1024 * 1024;
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
   const MAX_IMAGE_SIDE = 2560;
-  let maxFileBytes = 20 * 1024 * 1024; // the server says, on connecting
   const FOLD_CHARS = 1000, FOLD_LINES = 10;
   const SITE = "app.kevinlhc.com/clipboard";
 
@@ -404,6 +410,7 @@
     invite: '<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
     attach: '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>',
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
   };
   function icon(name) {
@@ -449,7 +456,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
-  const fmtCode = c => c.slice(0, 3) + " " + c.slice(3);
+  const fmtCode = c => c.slice(0, 5) + " " + c.slice(5);
   const utf8Bytes = s => new TextEncoder().encode(s).byteLength;
   const nonce = () => crypto.getRandomValues(new Uint32Array(3)).reduce((s, n) => s + n.toString(36).padStart(7, "0"), "");
   function ago(t) {
@@ -465,13 +472,108 @@
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
     return `${(n / 1024 / 1024).toFixed(1)} MB`;
   }
-  // A code from a pasted link ("…#room=KQF39E"), or the code itself.
-  function codeFrom(text) {
+  // A code from a pasted link ("…#room=KQF39EHMWX"), or the code itself;
+  // `old` too for a short code from before rooms were encrypted.
+  function codeFrom(text, old = false) {
     text = String(text || "").trim();
     const m = text.match(/[#&?]room=([^&\s]+)/i);
     const code = (m ? m[1] : text).toUpperCase().replace(/[\s-]/g, "");
-    return CODE_RE.test(code) ? code : null;
+    return CODE_RE.test(code) || (old && OLD_CODE_RE.test(code)) ? code : null;
   }
+  const OLD_ROOM = "That's a room from before rooms were encrypted, and it's gone. Open a new room: its code is longer.";
+  // Uniform over the alphabet: bytes past the last whole multiple are skipped.
+  function randomCode() {
+    const n = CODE_ALPHABET.length, limit = 256 - (256 % n);
+    let code = "";
+    while (code.length < CODE_LEN)
+      for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < limit && code.length < CODE_LEN) code += CODE_ALPHABET[b % n];
+    return code;
+  }
+
+  // ---------- end-to-end encryption ----------
+  // The room code never leaves this browser. It's stretched (PBKDF2-SHA256,
+  // 600,000 rounds) into a secret, and from that come an AES-GCM key and the
+  // room's id (HKDF). Only the id goes to the server. Every clip, what it is
+  // (text, picture, file and its name) and every device's name go encrypted
+  // with the key, so the server only ever holds ciphertext.
+  const te = new TextEncoder(), td = new TextDecoder();
+  const KDF_SALT = te.encode("app.kevinlhc.com/clipboard v1"), KDF_ROUNDS = 600000;
+  const SEAL_OVERHEAD = 28; // AES-GCM: a 12-byte IV and a 16-byte tag
+  const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const keyCache = new Map(); // code -> {key, id}, for this visit
+  async function roomKeys(code) {
+    if (keyCache.has(code)) return keyCache.get(code);
+    const pass = await crypto.subtle.importKey("raw", te.encode(code), "PBKDF2", false, ["deriveBits"]);
+    const secret = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: KDF_SALT, iterations: KDF_ROUNDS, hash: "SHA-256" }, pass, 256);
+    const hk = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey", "deriveBits"]);
+    const hkdf = info => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: te.encode(info) });
+    const keys = {
+      key: await crypto.subtle.deriveKey(hkdf("clipboard key"), hk, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+      id: hex(await crypto.subtle.deriveBits(hkdf("clipboard room id"), hk, 128)),
+    };
+    keyCache.set(code, keys);
+    return keys;
+  }
+  // A random IV, then the ciphertext and tag. The room's id goes in as
+  // additional data, so nothing can be moved from one room to another.
+  async function seal(r, bytes) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: te.encode(r.id) }, r.key, bytes));
+    const out = new Uint8Array(12 + ct.byteLength);
+    out.set(iv);
+    out.set(ct, 12);
+    return out;
+  }
+  const unseal = async (r, bytes) =>
+    new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: te.encode(r.id) }, r.key, bytes.subarray(12)));
+  function b64(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  const unb64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+  const sealText = async (r, s) => b64(await seal(r, te.encode(s)));
+  const unsealText = async (r, s) => td.decode(await unseal(r, unb64(s)));
+  // A device's name, decrypted ("" until a device has said).
+  async function nameOf(r, s) {
+    if (!s) return "Someone";
+    if (!r.names.has(s)) {
+      let name = "";
+      try { name = cleanName(await unsealText(r, s)); } catch {}
+      r.names.set(s, name || "Someone");
+    }
+    return r.names.get(s);
+  }
+  // Binary messages, both ways: a 4-byte big-endian length, that much JSON,
+  // then the body.
+  function joinFrame(head, body) {
+    const h = te.encode(JSON.stringify(head));
+    const out = new Uint8Array(4 + h.byteLength + body.byteLength);
+    new DataView(out.buffer).setUint32(0, h.byteLength);
+    out.set(h, 4);
+    out.set(body, 4 + h.byteLength);
+    return out.buffer;
+  }
+  function splitFrame(buf) {
+    if (buf.byteLength < 4) return null;
+    const len = new DataView(buf).getUint32(0);
+    if (4 + len > buf.byteLength) return null;
+    try { return { head: JSON.parse(td.decode(new Uint8Array(buf, 4, len))), body: new Uint8Array(buf, 4 + len) }; } catch { return null; }
+  }
+  const cleanFileName = s => String(s || "").replace(/[\u0000-\u001f\u007f/\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) || "file";
+  // A clip as the server sent it, opened: text, a picture or a file.
+  async function openClip(r, c, body) {
+    const meta = JSON.parse(await unsealText(r, c.meta));
+    const base = { id: c.id, by: await nameOf(r, c.by), from: c.from, at: c.at, nonce: c.nonce };
+    if (meta.k === "text" && c.inline) return { ...base, kind: "text", text: td.decode(await unseal(r, body)) };
+    if (meta.k === "image" && c.inline && IMAGE_TYPES.includes(meta.mime)) {
+      const bytes = await unseal(r, body), blob = new Blob([bytes], { type: meta.mime });
+      const dim = n => (Number.isInteger(n) && n > 0 && n < 30000 ? n : 0);
+      return { ...base, kind: "image", mime: meta.mime, w: dim(meta.w), h: dim(meta.h), size: bytes.byteLength, blob, url: URL.createObjectURL(blob) };
+    }
+    return { ...base, kind: "file", name: cleanFileName(meta.name), mime: typeof meta.mime === "string" ? meta.mime.slice(0, 100) : "", size: Math.max(0, c.size - SEAL_OVERHEAD), stored: c.size };
+  }
+  const forgetUrl = c => { if (c?.url) URL.revokeObjectURL(c.url); };
   const roomUrl = code => location.origin + location.pathname + "#room=" + code;
 
   // ---------- this device ----------
@@ -494,7 +596,7 @@
     const v = cleanName(nameEl.value) || guessName();
     nameEl.value = v;
     store.set(NAME_KEY, v);
-    send({ t: "name", name: v }, true);
+    if (room?.key) sealText(room, v).then(name => send({ t: "name", name }, true));
   });
   nameEl.addEventListener("keydown", e => { if (e.key === "Enter") nameEl.blur(); });
 
@@ -544,31 +646,42 @@
     if (room && room.code === code) return;
     if (room) closeRoom();
     const mine = store.get(MINE_KEY + code, []);
-    room = { code, ws: null, status: "connecting", why: "", me: null, mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(),
+    const r = room = { code, key: null, id: null, names: new Map(), queue: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
+      mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(),
       inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0 };
     rememberRoom(code);
     clipEls.clear();
     clipsEl.replaceChildren();
     textEl.value = "";
     sizeText();
-    connect();
     render();
+    // Turning the code into the key takes a moment (on purpose: it's what
+    // makes guessing codes slow); then connect.
+    roomKeys(code).then(k => {
+      if (room !== r) return;
+      r.key = k.key;
+      r.id = k.id;
+      connect();
+    }, () => { toast("This browser can't open encrypted rooms."); });
   }
   function closeRoom() {
     if (!room) return;
     const r = room;
     room = null;
+    for (const c of r.clips.values()) forgetUrl(c);
+    for (const op of r.outbox.values()) forgetUrl(op.preview);
     clearTimeout(r.retryTimer);
     clearInterval(r.pingTimer);
     if (r.ws) { const ws = r.ws; r.ws = null; try { ws.close(1000, "leaving"); } catch {} }
   }
   function connect() {
     const r = room;
-    if (!r || r.ws || r.status === "gone") return;
+    if (!r || !r.id || r.ws || r.status === "gone") return;
     clearTimeout(r.retryTimer);
     let ws;
-    try { ws = new WebSocket(API.replace(/^http/, "ws") + `/rooms/${r.code}/ws`); }
+    try { ws = new WebSocket(API.replace(/^http/, "ws") + `/rooms/${r.id}/ws`); }
     catch { r.status = "offline"; return retry(r); }
+    ws.binaryType = "arraybuffer";
     r.ws = ws;
     r.status = r.clips.size || r.me ? "reconnecting" : "connecting";
     let opened = false;
@@ -578,7 +691,7 @@
       r.retry = 0;
       r.why = "";
       r.heard = Date.now();
-      try { ws.send(JSON.stringify({ t: "name", name: myName() })); } catch {}
+      sealText(r, myName()).then(name => { if (r.ws === ws) try { ws.send(JSON.stringify({ t: "name", name })); } catch {} });
       clearInterval(r.pingTimer);
       r.pingTimer = setInterval(() => {
         if (r.ws !== ws) return;
@@ -588,27 +701,51 @@
         try { ws.send(PING_FRAME); } catch {}
       }, PING_MS);
     };
+    // Messages are handled one at a time, in order: opening a clip takes a
+    // moment, and the next message mustn't overtake it.
     ws.onmessage = e => {
       if (r.ws !== ws) return;
       r.heard = Date.now();
-      let msg;
-      try { msg = JSON.parse(e.data); } catch { return; }
-      onMessage(r, ws, msg);
+      const data = e.data;
+      r.queue = r.queue.then(() => receive(r, ws, data)).catch(err => console.warn(err));
     };
     ws.onclose = () => lost(r, ws, opened);
   }
-  function onMessage(r, ws, msg) {
+  // JSON, or a binary message: a clip (opened here).
+  async function receive(r, ws, data) {
+    if (typeof data === "string") {
+      let msg;
+      try { msg = JSON.parse(data); } catch { return; }
+      return onMessage(r, ws, msg);
+    }
+    const parts = splitFrame(data);
+    const c = parts?.head?.t === "clip" ? parts.head.clip : null;
+    if (!c || !Number.isSafeInteger(c.id)) return;
+    let clip;
+    try { clip = await openClip(r, c, parts.body); }
+    catch {
+      // Not sealed with this room's key: nothing to show.
+      r.syncing?.delete(c.id);
+      return console.warn("A clip that couldn't be decrypted was skipped.");
+    }
+    return onMessage(r, ws, { t: "clip", clip });
+  }
+  const openNames = (r, peers) => Promise.all((Array.isArray(peers) ? peers : []).map(async p => ({ id: p.id, name: await nameOf(r, p.name) })));
+  function settle(r, nonce) {
+    forgetUrl(r.outbox.get(nonce)?.preview);
+    r.outbox.delete(nonce);
+  }
+  async function onMessage(r, ws, msg) {
     switch (msg.t) {
       case "room":
-        if (Number.isSafeInteger(msg.maxFile)) maxFileBytes = msg.maxFile;
         r.me = msg.you;
         r.mine.add(msg.you);
         store.set(MINE_KEY + r.code, [...r.mine].slice(-40)); // so this device's clips still say "You" next visit
-        r.peers = msg.peers || [];
+        r.peers = await openNames(r, msg.peers);
         r.syncing = new Set(r.clips.keys());
         break;
       case "synced": {
-        for (const id of r.syncing || []) r.clips.delete(id);
+        for (const id of r.syncing || []) { forgetUrl(r.clips.get(id)); r.clips.delete(id); }
         r.syncing = null;
         r.status = "live";
         // Whatever was waiting to go (or went just as the line dropped: the
@@ -620,23 +757,25 @@
         const c = msg.clip;
         if (!c || !Number.isSafeInteger(c.id)) return;
         const fresh = !r.clips.has(c.id) && !r.syncing && r.status === "live";
+        if (r.clips.has(c.id)) { forgetUrl(c); c.url = r.clips.get(c.id).url; c.blob = r.clips.get(c.id).blob; } // already showing it
         r.clips.set(c.id, c);
         r.syncing?.delete(c.id);
-        if (c.nonce) r.outbox.delete(c.nonce);
+        if (c.nonce) settle(r, c.nonce);
         if (fresh && !r.mine.has(c.from)) arrived(c);
         break;
       }
       case "deleted":
-        for (const id of msg.ids || []) r.clips.delete(id);
+        for (const id of msg.ids || []) { forgetUrl(r.clips.get(id)); r.clips.delete(id); }
         break;
       case "cleared":
+        for (const c of r.clips.values()) forgetUrl(c);
         r.clips.clear();
         break;
       case "peers":
-        r.peers = msg.peers || [];
+        r.peers = await openNames(r, msg.peers);
         break;
       case "error":
-        if (msg.nonce) r.outbox.delete(msg.nonce);
+        if (msg.nonce) settle(r, msg.nonce);
         if (msg.message) toast(msg.message);
         break;
       default:
@@ -657,7 +796,7 @@
       if (room === r) render();
       const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), LOOKUP_MS);
       try {
-        const res = await fetch(`${API}/rooms/${r.code}`, { signal: ctl.signal });
+        const res = await fetch(`${API}/rooms/${r.id}`, { signal: ctl.signal });
         if (res.status === 404) {
           forgetRoom(r.code);
           if (room === r && !r.ws) { r.status = "gone"; r.clips.clear(); r.outbox.clear(); render(); }
@@ -705,8 +844,8 @@
   window.addEventListener("online", checkNow);
   window.addEventListener("pageshow", e => { if (e.persisted) checkNow(); });
 
-  // What goes over the line for `op`: JSON, or a file's binary message.
-  const wire = op => op.t === "file" ? op.frame : JSON.stringify(op);
+  // What goes over the line for `op`: a clip's sealed binary message, or JSON.
+  const wire = op => op.t === "clip" ? op.frame : JSON.stringify(op);
   // Send to the room. A clip (with a nonce) waits in the outbox until the
   // server sends it back, and goes again after a reconnect; anything else is
   // sent only if the line is up (`quiet`: say nothing if it isn't).
@@ -723,40 +862,51 @@
 
   // ---------- sending clips ----------
   const sentToast = () => toast(room && room.status === "live" ? "Sent" : "It will send when the room is connected again.");
+  const unlocked = () => {
+    if (room?.key) return true;
+    toast("Still opening the room. Try again in a moment.");
+    return false;
+  };
+  // Every clip goes the same way: what it is (`meta`) and its bytes, each
+  // sealed with the room's key, in one binary message. `inline`: text and
+  // pictures, sent on to every device; a file is kept by the room until
+  // someone downloads it. `preview`: how it shows while on its way.
+  async function sendClip(meta, bytes, inline, preview) {
+    const r = room;
+    if (!r?.key) return;
+    const n = nonce();
+    const frame = joinFrame({ t: "clip", nonce: n, meta: await sealText(r, JSON.stringify(meta)), inline }, await seal(r, bytes));
+    if (room === r) send({ t: "clip", nonce: n, frame, size: frame.byteLength, preview });
+  }
   function sendText(text) {
-    if (!room) return false;
+    if (!room || !unlocked()) return false;
     if (!text.trim()) { toast("There's nothing to send."); return false; }
     if (utf8Bytes(text) > MAX_TEXT_BYTES) { toast(`That's ${fmtBytes(utf8Bytes(text))}: text can be up to 256 KB.`); return false; }
-    // nonce first: the server looks for it near the start of a refused message
-    return send({ t: "text", nonce: nonce(), text });
+    sendClip({ k: "text" }, te.encode(text), true, { kind: "text", text });
+    return true;
   }
   async function sendImage(blob) {
-    if (!room) return;
+    if (!room || !unlocked()) return;
     try {
       const img = await prepareImage(blob);
-      send({ t: "image", nonce: nonce(), mime: img.mime, w: img.w, h: img.h, data: img.data });
+      const shown = new Blob([img.bytes], { type: img.mime });
+      await sendClip({ k: "image", mime: img.mime, w: img.w, h: img.h }, img.bytes, true,
+        { kind: "image", mime: img.mime, w: img.w, h: img.h, size: img.bytes.byteLength, blob: shown, url: URL.createObjectURL(shown) });
     } catch (e) {
       toast(e && e.message ? e.message : "That image couldn't be read.");
     }
   }
-  // Any file: sent whole as one binary message (a 4-byte length, a JSON head
-  // with its name, then the file); the room keeps it, and the other devices
-  // download it when someone taps Download.
+  // Any file: the room keeps it, and the other devices download it when
+  // someone taps Download.
   const isShownImage = f => IMAGE_TYPES.includes(f.type);
   async function sendFile(file) {
-    if (!room) return;
+    if (!room || !unlocked()) return;
     if (!file.size) return toast("That file is empty.");
-    if (file.size > maxFileBytes) return toast(`That file is over the ${Math.round(maxFileBytes / 1024 / 1024)} MB limit.`);
-    const op = { t: "file", nonce: nonce(), name: file.name || "file", mime: file.type || "", size: file.size };
+    if (file.size > MAX_FILE_BYTES) return toast(`That file is over the ${MAX_FILE_BYTES / 1024 / 1024} MB limit.`);
     let bytes;
     try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return toast("That file couldn't be read."); }
-    const head = new TextEncoder().encode(JSON.stringify({ t: "file", nonce: op.nonce, name: op.name, mime: op.mime }));
-    const frame = new Uint8Array(4 + head.byteLength + bytes.byteLength);
-    new DataView(frame.buffer).setUint32(0, head.byteLength);
-    frame.set(head, 4);
-    frame.set(bytes, 4 + head.byteLength);
-    op.frame = frame.buffer;
-    send(op);
+    const name = cleanFileName(file.name), mime = file.type || "";
+    await sendClip({ k: "file", name, mime }, bytes, false, { kind: "file", name, mime, size: file.size });
   }
   // A picked, pasted or dropped file: a picture is shown in the room (and
   // made smaller if need be); anything else goes as a file.
@@ -771,18 +921,13 @@
   setInterval(() => {
     if (!room) return;
     for (const op of room.outbox.values()) {
-      if (op.t !== "file") continue;
+      if (op.preview?.kind !== "file") continue;
       const w = clipEls.get("p" + op.nonce)?.querySelector(".when");
       if (w) w.textContent = sendingText(op);
     }
   }, 300);
 
-  const blobToBase64 = blob => new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onload = () => resolve(String(fr.result).split(",")[1] || "");
-    fr.onerror = () => reject(new Error("That image couldn't be read."));
-    fr.readAsDataURL(blob);
-  });
+  const blobBytes = async blob => new Uint8Array(await blob.arrayBuffer());
   const canvasBlob = (canvas, type, q) => new Promise(resolve => canvas.toBlob(resolve, type, q));
   // An image ready to send: as it is if the server takes it that size,
   // otherwise redrawn smaller (WebP where the browser can make it, else
@@ -791,9 +936,9 @@
     let bmp;
     try { bmp = await createImageBitmap(blob); } catch { throw new Error("That image couldn't be read."); }
     const w0 = bmp.width, h0 = bmp.height;
-    if (IMAGE_TYPES.includes(blob.type) && Math.ceil(blob.size / 3) * 4 <= MAX_IMAGE_CHARS && Math.max(w0, h0) <= MAX_IMAGE_SIDE * 2) {
+    if (IMAGE_TYPES.includes(blob.type) && blob.size <= MAX_PICTURE_BYTES && Math.max(w0, h0) <= MAX_IMAGE_SIDE * 2) {
       bmp.close?.();
-      return { mime: blob.type, w: w0, h: h0, data: await blobToBase64(blob) };
+      return { mime: blob.type, w: w0, h: h0, bytes: await blobBytes(blob) };
     }
     let scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(w0, h0));
     const canvas = document.createElement("canvas");
@@ -807,9 +952,9 @@
       for (const q of [0.9, 0.8, 0.7]) {
         let out = await canvasBlob(canvas, "image/webp", q);
         if (!out || out.type !== "image/webp") out = await canvasBlob(canvas, "image/jpeg", q);
-        if (out && Math.ceil(out.size / 3) * 4 <= MAX_IMAGE_CHARS) {
+        if (out && out.size <= MAX_PICTURE_BYTES) {
           bmp.close?.();
-          return { mime: out.type, w, h, data: await blobToBase64(out) };
+          return { mime: out.type, w, h, bytes: await blobBytes(out) };
         }
       }
     }
@@ -893,14 +1038,15 @@
   });
 
   // ---------- downloading a file ----------
-  // Fetched (the server only answers this page), then handed to the browser
-  // to save under its own name.
+  // Fetched (the server only answers this page), decrypted here, then handed
+  // to the browser to save under its own name.
   async function downloadFile(c, btn) {
     const label = pct => iconLabel(btn, "download", pct == null ? "Download" : `${pct}%`);
     btn.disabled = true;
     label(0);
     try {
-      const res = await fetch(`${API}/rooms/${room.code}/files/${c.id}`);
+      const r = room;
+      const res = await fetch(`${API}/rooms/${r.id}/files/${c.id}`);
       if (res.status === 404) throw new Error("That file is gone: it was deleted, or it's over a day old.");
       if (!res.ok || !res.body) throw new Error("Couldn't download it. Try again.");
       const reader = res.body.getReader(), parts = [];
@@ -910,10 +1056,15 @@
         if (done) break;
         parts.push(value);
         got += value.byteLength;
-        label(Math.min(99, Math.round(100 * got / c.size)));
+        label(Math.min(99, Math.round(100 * got / c.stored)));
       }
-      if (got !== c.size) throw new Error("The download was cut short. Try again.");
-      const url = URL.createObjectURL(new Blob(parts, { type: c.mime || "application/octet-stream" }));
+      if (got !== c.stored) throw new Error("The download was cut short. Try again.");
+      const sealed = new Uint8Array(got);
+      let at = 0;
+      for (const p of parts) { sealed.set(p, at); at += p.byteLength; }
+      let bytes;
+      try { bytes = await unseal(r, sealed); } catch { throw new Error("That file couldn't be decrypted."); }
+      const url = URL.createObjectURL(new Blob([bytes], { type: c.mime || "application/octet-stream" }));
       const a = Object.assign(document.createElement("a"), { href: url, download: c.name });
       document.body.append(a);
       a.click();
@@ -929,15 +1080,9 @@
   const fileType = c => { const ext = c.name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1]; return ext ? ext.toUpperCase() + " file" : "File"; };
 
   // ---------- copying ----------
-  const dataUrl = c => `data:${c.mime};base64,${c.data}`;
-  function base64Blob(c) {
-    const bin = atob(c.data), bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: c.mime });
-  }
   // The clipboard takes images as PNG only.
   async function pngBlob(c) {
-    const blob = base64Blob(c);
+    const blob = c.blob;
     if (c.mime === "image/png") return blob;
     const bmp = await createImageBitmap(blob);
     const canvas = document.createElement("canvas");
@@ -1026,13 +1171,13 @@
       pic.type = "button";
       pic.title = "View full size";
       const img = el("img", "pic");
-      img.src = dataUrl(c);
+      img.src = c.url;
       img.alt = `Image from ${mine ? "you" : c.by}`;
-      img.width = c.w; img.height = c.h;
+      if (c.w && c.h) { img.width = c.w; img.height = c.h; }
       pic.append(img);
       pic.onclick = () => { $("viewerImg").src = img.src; $("viewer").showModal(); };
       body.append(pic);
-      card.append(el("div", "foot", `${c.w} × ${c.h} · ${fmtBytes(Math.floor(c.data.length * 3 / 4))}`));
+      card.append(el("div", "foot", (c.w && c.h ? `${c.w} × ${c.h} · ` : "") + fmtBytes(c.size)));
     } else if (c.kind === "file") {
       const box = el("div", "file"), info = el("div", "grow");
       info.append(el("b", "", c.name), el("span", "", `${fmtBytes(c.size)} · ${fileType(c)}`));
@@ -1063,7 +1208,7 @@
     if (pending) return card;
     if (c.kind === "image") {
       const save = el("a", "icon");
-      save.href = dataUrl(c);
+      save.href = c.url;
       save.download = `clip-${c.id}.${c.mime.split("/")[1].replace("jpeg", "jpg")}`;
       save.title = "Save the image";
       save.setAttribute("aria-label", "Save the image");
@@ -1126,6 +1271,7 @@
     const others = r.peers.filter(p => p.id !== r.me);
     const devices = $("devices");
     devices.hidden = gone || r.status !== "live";
+    $("sealed").hidden = gone;
     const chip = (name, me) => {
       const c = el("span", "chip" + (me ? " me" : ""));
       c.append(icon(deviceIcon(name)), name);
@@ -1146,7 +1292,7 @@
 
     // the clips, newest first: ones still sending on top
     const want = [];
-    for (const op of [...r.outbox.values()].reverse()) want.push(["p" + op.nonce, op.t === "text" ? { kind: "text", text: op.text } : { ...op, kind: op.t }, true]);
+    for (const op of [...r.outbox.values()].reverse()) want.push(["p" + op.nonce, { ...op.preview }, true]);
     for (const c of [...r.clips.values()].sort((a, b) => b.id - a.id)) want.push(["c" + c.id, c, false]);
     const keep = new Set(want.map(w => w[0]));
     for (const [k, e] of clipEls) if (!keep.has(k)) { e.remove(); clipEls.delete(k); }
@@ -1185,6 +1331,7 @@
   iconLabel($("clearBtn"), "trash", "Clear all");
   iconLabel($("pasteBtn"), "paste", "Paste");
   iconLabel($("attachBtn"), "attach", "Attach");
+  iconLabel($("sealed"), "lock", "End-to-end encrypted");
   iconLabel($("dropInner"), "attach", "Drop to send it");
   if (hasKeyboard) {
     $("sendHint").append(el("kbd", "", MOD), " ", el("kbd", "", "Enter"));
@@ -1196,7 +1343,8 @@
   }
 
   // ---------- navigation ----------
-  // The room is in the link: …/clipboard/#room=KQF39E.
+  // The room is in the link: …/clipboard/#room=KQF39EHMWX. (After the #, so
+  // it's never sent to any server: not this page's, not the room server.)
   function go(code) {
     if (code) location.hash = "room=" + code;
     else history.pushState(null, "", location.pathname + location.search);
@@ -1204,6 +1352,7 @@
   }
   function route() {
     const code = codeFrom(location.hash);
+    if (!code && codeFrom(location.hash, true)) toast(OLD_ROOM);
     if (code) openRoom(code);
     else if (room) closeRoom();
     if (location.hash && !code) history.replaceState(null, "", location.pathname + location.search);
@@ -1221,10 +1370,15 @@
     b.disabled = true;
     b.textContent = "Opening...";
     try {
-      const res = await fetch(`${API}/rooms`, { method: "POST" });
-      const body = await res.json().catch(() => ({}));
-      if (res.status === 201 && CODE_RE.test(body.code)) go(body.code);
-      else toast(body.error || "Couldn't make a room. Try again.");
+      // The code is made here and never sent: the server is told only the
+      // room id it turns into. (An id that's taken: try another code.)
+      for (let tries = 0; tries < 3; tries++) {
+        const code = randomCode(), { id } = await roomKeys(code);
+        const res = await fetch(`${API}/rooms`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+        if (res.status === 201) return go(code);
+        if (res.status !== 409) return toast((await res.json().catch(() => ({}))).error || "Couldn't make a room. Try again.");
+      }
+      toast("Couldn't make a room. Try again.");
     } catch {
       toast("Couldn't reach the room server. Check your connection.");
     } finally {
@@ -1235,7 +1389,7 @@
   $("joinForm").onsubmit = e => {
     e.preventDefault();
     const code = codeFrom($("joinCode").value);
-    if (!code) return toast("A room code is 6 letters and digits, like KQF 39E.");
+    if (!code) return toast(codeFrom($("joinCode").value, true) ? OLD_ROOM : "A room code is 10 letters and digits, like KQF39 EHMWX.");
     $("joinCode").value = "";
     $("joinCode").blur();
     go(code);

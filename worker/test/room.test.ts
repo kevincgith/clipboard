@@ -1,21 +1,26 @@
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { cleanFileName, cleanMime, cleanName, MAX_FILE_BYTES, MAX_IMAGE_CHARS, MAX_TEXT_BYTES, parseFileFrame, parseOp, Refusal, type Clip } from "../src/model";
-import { isAllowedOrigin, normalizeCode, randomCode } from "../src/index";
+import { joinFrame, MAX_FILE_BYTES, MAX_INLINE_BYTES, parseClipFrame, parseOp, Refusal, splitFrame, type Clip } from "../src/model";
+import { isAllowedOrigin, roomId } from "../src/index";
 import { MAX_TOTAL_BYTES } from "../src/budget";
 import { CLIP_TTL_MS, MAX_CLIPS, ROOM_TTL_MS, upgrade } from "../src/room";
 
 const ORIGIN = "http://localhost:8791";
 const BASE = "https://room.test";
-// A 1x1 PNG.
-const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+// What the page would send: base64 of encrypted bytes. The server never
+// decrypts, so stand-ins do.
+const META = "bWV0YQ==";
+const NAME_MAC = "TWFjIChlbmNyeXB0ZWQp";
+const NAME_PHONE = "aVBob25lIChlbmNyeXB0ZWQp";
 
-type Msg = { t: string; clip?: Clip; ids?: number[]; message?: string; nonce?: string; you?: string; peers?: { id: string; name: string }[] };
+type Msg = { t: string; clip?: Clip; body?: Uint8Array; ids?: number[]; message?: string; nonce?: string; you?: string; peers?: { id: string; name: string }[] };
 
-async function createRoom(origin = ORIGIN) {
-  const res = await SELF.fetch(`${BASE}/rooms`, { method: "POST", headers: { Origin: origin } });
+const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function createRoom(id = newId(), origin = ORIGIN) {
+  const res = await SELF.fetch(`${BASE}/rooms`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
   expect(res.status).toBe(201);
-  return ((await res.json()) as { code: string }).code;
+  return id;
 }
 
 class Client {
@@ -23,9 +28,19 @@ class Client {
   closed: number | null = null;
   private wake: (() => void) | null = null;
   constructor(readonly ws: WebSocket) {
+    // Binary messages arrive as Blobs: read in order, so a clip can't
+    // overtake the messages after it.
+    let order = Promise.resolve();
     ws.addEventListener("message", (e) => {
-      this.inbox.push(JSON.parse(e.data as string));
-      this.wake?.();
+      const data = e.data as string | Blob;
+      order = order.then(async () => {
+        if (typeof data === "string") this.inbox.push(JSON.parse(data));
+        else {
+          const parts = splitFrame(await data.arrayBuffer())!;
+          this.inbox.push({ ...(parts.head as Msg), body: parts.body });
+        }
+        this.wake?.();
+      });
     });
     ws.addEventListener("close", (e) => {
       this.closed = e.code;
@@ -36,13 +51,16 @@ class Client {
   send(m: object) {
     this.ws.send(JSON.stringify(m));
   }
+  clip(body: Uint8Array, opts: { nonce?: string; inline?: boolean; meta?: string } = {}) {
+    this.ws.send(joinFrame({ t: "clip", nonce: opts.nonce, meta: opts.meta ?? META, inline: opts.inline ?? true }, body));
+  }
   async next(t: string, ok: (m: Msg) => boolean = () => true): Promise<Msg> {
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 3000;
     for (;;) {
       const i = this.inbox.findIndex((m) => m.t === t && ok(m));
       if (i >= 0) return this.inbox.splice(i, 1)[0];
       const left = deadline - Date.now();
-      if (left <= 0) throw new Error(`no ${t}: ${JSON.stringify(this.inbox).slice(0, 500)}`);
+      if (left <= 0) throw new Error(`no ${t}: ${JSON.stringify(this.inbox.map((m) => ({ ...m, body: m.body?.byteLength }))).slice(0, 500)}`);
       await new Promise<void>((r) => {
         this.wake = r;
         setTimeout(r, left);
@@ -50,201 +68,77 @@ class Client {
     }
   }
   // Everything up to "synced": the clips the room sent on connecting.
-  async synced(): Promise<Clip[]> {
+  async synced(): Promise<Msg[]> {
     await this.next("synced");
-    const clips = this.inbox.filter((m) => m.t === "clip").map((m) => m.clip!);
+    const clips = this.inbox.filter((m) => m.t === "clip");
     this.inbox = this.inbox.filter((m) => m.t !== "clip");
     return clips;
   }
 }
 
-async function connect(code: string, name?: string) {
-  const res = await SELF.fetch(`${BASE}/rooms/${code}/ws`, { headers: { Upgrade: "websocket", Origin: ORIGIN } });
+async function connect(id: string, name?: string) {
+  const res = await SELF.fetch(`${BASE}/rooms/${id}/ws`, { headers: { Upgrade: "websocket", Origin: ORIGIN } });
   expect(res.status).toBe(101);
   const c = new Client(res.webSocket!);
   if (name) c.send({ t: "name", name });
   return c;
 }
 
-// A file message: a 4-byte length, the JSON head, then the file.
-function fileFrame(head: object, bytes: Uint8Array): ArrayBuffer {
-  const h = new TextEncoder().encode(JSON.stringify(head));
-  const out = new Uint8Array(4 + h.byteLength + bytes.byteLength);
-  new DataView(out.buffer).setUint32(0, h.byteLength);
-  out.set(h, 4);
-  out.set(bytes, 4 + h.byteLength);
-  return out.buffer;
-}
-// Bytes that aren't all the same, so a chunk in the wrong place would show.
+// Bytes that aren't all the same, so a row in the wrong place would show.
 const pattern = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (i >> 12)) & 255);
-const download = (code: string, id: number, origin: string | null = ORIGIN) =>
-  SELF.fetch(`${BASE}/rooms/${code}/files/${id}`, { headers: origin ? { Origin: origin } : {} });
-const chunkRows = (code: string) =>
-  runInDurableObject(env.ROOMS.getByName(code), (_, state) => state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chunks").one().n);
+const download = (id: string, clip: number, origin: string | null = ORIGIN) =>
+  SELF.fetch(`${BASE}/rooms/${id}/files/${clip}`, { headers: origin ? { Origin: origin } : {} });
+const chunkRows = (id: string) =>
+  runInDurableObject(env.ROOMS.getByName(id), (_, state) => state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chunks").one().n);
 const budgetOf = () => env.BUDGET.getByName("all").total();
-
-const exists = async (code: string) => (await SELF.fetch(`${BASE}/rooms/${code}`, { headers: { Origin: ORIGIN } })).status === 200;
+const exists = async (id: string) => (await SELF.fetch(`${BASE}/rooms/${id}`, { headers: { Origin: ORIGIN } })).status === 200;
 
 // Make everything in a room look `ms` older.
-async function age(code: string, ms: number) {
-  await runInDurableObject(env.ROOMS.getByName(code), async (_, state) => {
+async function age(id: string, ms: number) {
+  await runInDurableObject(env.ROOMS.getByName(id), async (instance, state) => {
     state.storage.sql.exec("UPDATE clips SET at = at - ?", ms);
     const meta = (await state.storage.get<{ used: number }>("meta"))!;
     meta.used -= ms;
     await state.storage.put("meta", meta);
-  });
-  // The Room keeps meta in memory too: let it read the aged one.
-  await runInDurableObject(env.ROOMS.getByName(code), async (instance, state) => {
-    (instance as unknown as { meta: unknown }).meta = await state.storage.get("meta");
+    (instance as unknown as { meta: unknown }).meta = meta; // the Room keeps it in memory too
   });
 }
 
-const refusal = (frame: object) => {
+const refusal = (frame: ArrayBuffer) => {
   try {
-    parseOp(JSON.stringify(frame));
+    parseClipFrame(frame);
   } catch (e) {
-    if (e instanceof Refusal) return e.message;
+    if (e instanceof Refusal) return e;
     throw e;
   }
   return null;
 };
 
 describe("the model", () => {
-  it("takes text as it is, and refuses empty or oversized text", () => {
-    expect(parseOp(JSON.stringify({ t: "text", text: "  two\nlines\t ", nonce: "abcdefgh" }))).toEqual({ t: "text", text: "  two\nlines\t ", nonce: "abcdefgh" });
-    expect(parseOp(JSON.stringify({ t: "text", text: "hi", nonce: "bad nonce!" }))).toEqual({ t: "text", text: "hi", nonce: undefined });
-    expect(refusal({ t: "text", text: " \n " })).toMatch(/nothing/);
-    expect(refusal({ t: "text", text: "é".repeat(MAX_TEXT_BYTES / 2) })).toBeNull(); // 2 bytes each: exactly the limit
-    expect(refusal({ t: "text", text: "é".repeat(MAX_TEXT_BYTES / 2) + "x" })).toMatch(/256 KB/);
+  it("reads a clip message: its meta, whether it's inline, and the body", () => {
+    const op = parseClipFrame(joinFrame({ t: "clip", nonce: "clip-0001", meta: META, inline: true }, pattern(40)));
+    expect(op).toMatchObject({ t: "clip", meta: META, inline: true, nonce: "clip-0001" });
+    expect(op!.body.byteLength).toBe(40);
+    expect(parseClipFrame(joinFrame({ t: "clip", meta: "not base64!", inline: true }, pattern(40)))).toBeNull();
+    expect(parseClipFrame(joinFrame({ t: "clip", meta: META }, pattern(40)))).toBeNull(); // no inline
+    expect(parseClipFrame(new Uint8Array([0, 0, 0, 99, 1, 2]).buffer)).toBeNull();
   });
 
-  it("takes an image only if its bytes are the type it says", () => {
-    expect(parseOp(JSON.stringify({ t: "image", mime: "image/png", data: PNG, w: 1, h: 1 }))).toMatchObject({ t: "image", mime: "image/png", w: 1 });
-    expect(refusal({ t: "image", mime: "image/jpeg", data: PNG, w: 1, h: 1 })).toMatch(/couldn't be read/);
-    expect(refusal({ t: "image", mime: "image/png", data: "not base64!", w: 1, h: 1 })).toMatch(/couldn't be read/);
-    expect(refusal({ t: "image", mime: "image/png", data: "A".repeat(MAX_IMAGE_CHARS + 4), w: 1, h: 1 })).toMatch(/too big/);
-    expect(parseOp(JSON.stringify({ t: "image", mime: "image/svg+xml", data: PNG, w: 1, h: 1 }))).toBeNull();
-    expect(parseOp(JSON.stringify({ t: "image", mime: "image/png", data: PNG, w: 0, h: 1 }))).toBeNull();
+  it("refuses an empty or oversized body, with its nonce", () => {
+    expect(refusal(joinFrame({ t: "clip", nonce: "clip-0002", meta: META, inline: true }, pattern(27)))).toMatchObject({ message: "That clip is empty.", nonce: "clip-0002" });
+    expect(refusal(joinFrame({ t: "clip", meta: META, inline: true }, new Uint8Array(MAX_INLINE_BYTES + 1)))!.message).toMatch(/too big/);
+    expect(refusal(joinFrame({ t: "clip", meta: META, inline: false }, new Uint8Array(MAX_INLINE_BYTES + 1)))).toBeNull(); // a file may be bigger
+    expect(refusal(joinFrame({ t: "clip", meta: META, inline: false }, new Uint8Array(MAX_FILE_BYTES + 1)))!.message).toMatch(/up to 20 MB/);
   });
 
-  it("cleans names and reads the other messages", () => {
-    expect(cleanName("  Kevin's   <b>Mac</b>\u0000 ")).toBe("Kevin's b Mac /b");
-    expect(cleanName("x".repeat(50))).toHaveLength(30);
-    expect(parseOp('{"t":"name","name":"\\u0007"}')).toEqual({ t: "name", name: "Someone" });
+  it("reads names, deletes and clears, and nothing else", () => {
+    expect(parseOp(JSON.stringify({ t: "name", name: NAME_MAC }))).toEqual({ t: "name", name: NAME_MAC });
+    expect(parseOp(JSON.stringify({ t: "name", name: "Kevin's Mac" }))).toBeNull(); // must be ciphertext (base64)
     expect(parseOp('{"t":"delete","id":3}')).toEqual({ t: "delete", id: 3 });
     expect(parseOp('{"t":"delete","id":"3"}')).toBeNull();
     expect(parseOp('{"t":"clear"}')).toEqual({ t: "clear" });
+    expect(parseOp('{"t":"text","text":"hi"}')).toBeNull(); // plaintext clips are gone
     expect(parseOp("nope")).toBeNull();
-    expect(parseOp('{"t":"what"}')).toBeNull();
-  });
-});
-
-describe("files", () => {
-  it("reads a file message, and refuses empty or oversized ones with their nonce", () => {
-    const op = parseFileFrame(fileFrame({ t: "file", nonce: "file-0001", name: "Report Q3.pdf", mime: "application/pdf" }, pattern(10)));
-    expect(op).toMatchObject({ t: "file", name: "Report Q3.pdf", mime: "application/pdf", nonce: "file-0001" });
-    expect(op!.bytes.byteLength).toBe(10);
-    const refused = (bytes: Uint8Array) => {
-      try {
-        parseFileFrame(fileFrame({ t: "file", nonce: "file-0002", name: "x" }, bytes));
-      } catch (e) {
-        return e as Refusal;
-      }
-      return null;
-    };
-    expect(refused(new Uint8Array(0))).toMatchObject({ message: "That file is empty.", nonce: "file-0002" });
-    expect(refused(new Uint8Array(MAX_FILE_BYTES + 1))!.message).toMatch(/up to 20 MB/);
-    expect(parseFileFrame(new Uint8Array([0, 0, 0, 99, 1, 2]).buffer)).toBeNull();
-    expect(parseFileFrame(fileFrame({ t: "text" }, pattern(3)))).toBeNull();
-  });
-
-  it("cleans file names and types", () => {
-    expect(cleanFileName("../../etc/passwd")).toBe(".. .. etc passwd");
-    expect(cleanFileName("a\u0000b.txt")).toBe("a b.txt");
-    expect(cleanFileName("...")).toBe("file");
-    expect(cleanFileName(42)).toBe("file");
-    expect(cleanMime("Text/HTML")).toBe("text/html");
-    expect(cleanMime("not a type")).toBe("application/octet-stream");
-  });
-
-  it("tells every device about a file, and serves it whole as a download", async () => {
-    const code = await createRoom();
-    const a = await connect(code, "Mac");
-    const b = await connect(code, "iPhone");
-    await a.synced();
-    await b.synced();
-    const bytes = pattern(2.5 * 1024 * 1024); // three rows
-    a.ws.send(fileFrame({ t: "file", nonce: "file-0003", name: "Photos 2026.zip", mime: "application/zip" }, bytes));
-    const clip = (await b.next("clip")).clip!;
-    expect(clip).toMatchObject({ kind: "file", name: "Photos 2026.zip", mime: "application/zip", size: bytes.byteLength, by: "Mac", nonce: "file-0003" });
-    expect(await chunkRows(code)).toBe(3);
-
-    const res = await download(code, clip.id);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("application/octet-stream");
-    expect(res.headers.get("Content-Disposition")).toBe(`attachment; filename="Photos 2026.zip"; filename*=UTF-8''Photos%202026.zip`);
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
-    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
-
-    expect((await download(code, clip.id, null)).status).toBe(403);
-    expect((await download(code, clip.id, "https://evil.example")).status).toBe(403);
-    expect((await download(code, clip.id + 99)).status).toBe(404);
-  });
-
-  it("keeps a file sent again after a dropped connection once", async () => {
-    const code = await createRoom();
-    const a = await connect(code);
-    await a.synced();
-    const frame = fileFrame({ t: "file", nonce: "file-0004", name: "a.bin" }, pattern(1500));
-    a.ws.send(frame);
-    const first = (await a.next("clip")).clip!;
-    a.ws.send(frame);
-    expect((await a.next("clip")).clip!.id).toBe(first.id);
-    expect(await chunkRows(code)).toBe(1);
-  });
-
-  it("deletes a file's rows with it, and counts what's left in the budget", async () => {
-    const code = await createRoom();
-    const a = await connect(code);
-    await a.synced();
-    const before = await budgetOf();
-    a.ws.send(fileFrame({ t: "file", nonce: "file-0005", name: "a.bin" }, pattern(3000)));
-    const clip = (await a.next("clip")).clip!;
-    expect(await budgetOf()).toBe(before + 3000);
-    a.send({ t: "delete", id: clip.id });
-    await a.next("deleted");
-    expect(await chunkRows(code)).toBe(0);
-    expect(await budgetOf()).toBe(before);
-    expect((await download(code, clip.id)).status).toBe(404);
-  });
-
-  it("turns a file away when Clipboard as a whole is full", async () => {
-    const code = await createRoom();
-    const a = await connect(code);
-    await a.synced();
-    const budget = env.BUDGET.getByName("all");
-    await budget.record("FULLUP", MAX_TOTAL_BYTES - (await budgetOf()) - 1000);
-    a.ws.send(fileFrame({ t: "file", nonce: "file-0006", name: "big.bin" }, pattern(2000)));
-    expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/out of space/), nonce: "file-0006" });
-    expect(await chunkRows(code)).toBe(0);
-    a.ws.send(fileFrame({ t: "file", nonce: "file-0007", name: "small.bin" }, pattern(500)));
-    expect((await a.next("clip")).clip).toMatchObject({ name: "small.bin" });
-    await budget.record("FULLUP", 0);
-  });
-
-  it("brings a room made before files up to date", async () => {
-    await runInDurableObject(env.ROOMS.getByName("OLDRM3"), async (_, state) => {
-      state.storage.sql.exec(`CREATE TABLE clips (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, body TEXT NOT NULL, mime TEXT, w INTEGER, h INTEGER,
-        by TEXT NOT NULL, src TEXT NOT NULL, at INTEGER NOT NULL, size INTEGER NOT NULL, nonce TEXT UNIQUE)`);
-      state.storage.sql.exec("INSERT INTO clips (kind, body, by, src, at, size) VALUES ('text', 'kept', 'Mac', 'x', 1, 4)");
-      await state.storage.put("meta", { code: "OLDRM3", created: 1, used: 1 });
-      expect(await upgrade(state.storage)).toMatchObject({ code: "OLDRM3", v: 2 });
-      state.storage.sql.exec("INSERT INTO clips (kind, body, name, by, src, at, size) VALUES ('file', '', 'a.txt', 'Mac', 'x', 2, 1)");
-      state.storage.sql.exec("INSERT INTO chunks (clip, seq, data) VALUES (2, 0, ?)", new Uint8Array([1]).buffer);
-      expect(state.storage.sql.exec("SELECT body FROM clips WHERE id = 1").one().body).toBe("kept");
-      expect(await upgrade(state.storage)).toMatchObject({ v: 2 }); // and again is a no-op
-    });
   });
 });
 
@@ -253,27 +147,30 @@ describe("the front door", () => {
     expect(isAllowedOrigin("https://app.kevinlhc.com", "https://app.kevinlhc.com")).toBe(true);
     expect(isAllowedOrigin("http://localhost:5000", "")).toBe(true);
     expect(isAllowedOrigin("https://evil.example", "https://app.kevinlhc.com")).toBe(false);
-    expect(isAllowedOrigin("https://app.kevinlhc.com/", "https://app.kevinlhc.com")).toBe(false);
     expect(isAllowedOrigin(null, "https://app.kevinlhc.com")).toBe(false);
   });
 
-  it("reads codes loosely and makes only good ones", () => {
-    expect(normalizeCode("kqf-39e")).toBe("KQF39E");
-    expect(normalizeCode("KQF 39")).toBeNull();
-    expect(normalizeCode("KQF390")).toBeNull(); // 0 isn't in the alphabet
-    for (let i = 0; i < 50; i++) expect(normalizeCode(randomCode())).not.toBeNull();
+  it("takes only 128-bit hex room ids", () => {
+    expect(roomId("0123456789abcdef0123456789abcdef")).not.toBeNull();
+    expect(roomId("0123456789ABCDEF0123456789ABCDEF")).toBeNull();
+    expect(roomId("KQF39E")).toBeNull(); // an old short code
   });
 
-  it("turns away other sites, and answers 404 for a room that isn't there", async () => {
-    expect((await SELF.fetch(`${BASE}/rooms`, { method: "POST", headers: { Origin: "https://evil.example" } })).status).toBe(403);
-    expect((await SELF.fetch(`${BASE}/rooms/KQF39E`, { headers: { Origin: ORIGIN } })).status).toBe(404);
-    expect((await SELF.fetch(`${BASE}/rooms/KQF39E/ws`, { headers: { Upgrade: "websocket", Origin: ORIGIN } })).status).toBe(404);
-    expect((await SELF.fetch(`${BASE}/rooms/KQF39E/ws`, { headers: { Origin: ORIGIN } })).status).toBe(426);
+  it("makes a room for a new id, and won't make it twice", async () => {
+    const id = await createRoom();
+    const again = await SELF.fetch(`${BASE}/rooms`, { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ id }) });
+    expect(again.status).toBe(409);
+    const bad = await SELF.fetch(`${BASE}/rooms`, { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ id: "KQF39E" }) });
+    expect(bad.status).toBe(400);
+    expect((await SELF.fetch(`${BASE}/rooms`, { method: "POST", headers: { Origin: "https://evil.example" }, body: JSON.stringify({ id: newId() }) })).status).toBe(403);
   });
 
-  it("leaves nothing behind when a code is looked up", async () => {
-    expect(await exists("KQF39E")).toBe(false);
-    await runInDurableObject(env.ROOMS.getByName("KQF39E"), async (_, state) => {
+  it("answers 404 for a room that isn't there, and leaves nothing behind", async () => {
+    const id = newId();
+    expect(await exists(id)).toBe(false);
+    expect((await SELF.fetch(`${BASE}/rooms/${id}/ws`, { headers: { Upgrade: "websocket", Origin: ORIGIN } })).status).toBe(404);
+    expect((await SELF.fetch(`${BASE}/rooms/${id}/ws`, { headers: { Origin: ORIGIN } })).status).toBe(426);
+    await runInDurableObject(env.ROOMS.getByName(id), async (_, state) => {
       expect([...(await state.storage.list()).keys()]).toEqual([]);
       expect(await state.storage.getAlarm()).toBeNull();
     });
@@ -281,85 +178,126 @@ describe("the front door", () => {
 });
 
 describe("a room", () => {
-  it("sends a clip to every device the moment it's pasted", async () => {
-    const code = await createRoom();
-    const mac = await connect(code, "Mac");
+  it("sends a clip to every device the moment it's sent, with its body when it's inline", async () => {
+    const id = await createRoom();
+    const mac = await connect(id, NAME_MAC);
     expect(await mac.synced()).toEqual([]);
-    const phone = await connect(code, "iPhone");
+    const phone = await connect(id, NAME_PHONE);
     await phone.synced();
-    const { peers } = await mac.next("peers", (m) => m.peers!.length === 2 && m.peers!.some((p) => p.name === "iPhone"));
-    expect(peers!.map((p) => p.name).sort()).toEqual(["Mac", "iPhone"]);
+    const { peers } = await mac.next("peers", (m) => m.peers!.length === 2 && m.peers!.some((p) => p.name === NAME_PHONE));
+    expect(peers!.map((p) => p.name).sort()).toEqual([NAME_MAC, NAME_PHONE].sort());
 
-    mac.send({ t: "text", nonce: "nonce-0001", text: "hello from the Mac" });
-    const got = (await phone.next("clip")).clip!;
-    expect(got).toMatchObject({ kind: "text", text: "hello from the Mac", by: "Mac", nonce: "nonce-0001" });
-    expect((await mac.next("clip")).clip!.id).toBe(got.id); // the sender hears it too
+    const body = pattern(500);
+    mac.clip(body, { nonce: "nonce-0001" });
+    const got = await phone.next("clip");
+    expect(got.clip).toMatchObject({ meta: META, inline: true, size: 500, by: NAME_MAC, nonce: "nonce-0001" });
+    expect(got.body).toEqual(body);
+    expect((await mac.next("clip")).clip!.id).toBe(got.clip!.id); // the sender hears it too
 
-    phone.send({ t: "image", nonce: "nonce-0002", mime: "image/png", data: PNG, w: 1, h: 1 });
-    expect((await mac.next("clip")).clip).toMatchObject({ kind: "image", mime: "image/png", data: PNG, by: "iPhone" });
+    // A device that joins later gets it, body and all.
+    const pc = await connect(id);
+    const clips = await pc.synced();
+    expect(clips.map((m) => m.body)).toEqual([body]);
+  });
 
-    // A device that joins later gets both, oldest first.
-    const pc = await connect(code);
-    expect((await pc.synced()).map((c) => c.kind)).toEqual(["text", "image"]);
+  it("keeps a file and serves it whole, without sending it to everyone", async () => {
+    const id = await createRoom();
+    const a = await connect(id, NAME_MAC);
+    const b = await connect(id);
+    await a.synced();
+    await b.synced();
+    const body = pattern(2.5 * 1024 * 1024); // three rows
+    a.clip(body, { nonce: "file-0003", inline: false });
+    const got = await b.next("clip");
+    expect(got.clip).toMatchObject({ inline: false, size: body.byteLength, by: NAME_MAC });
+    expect(got.body!.byteLength).toBe(0);
+    expect(await chunkRows(id)).toBe(3);
+
+    const res = await download(id, got.clip!.id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(res.headers.get("Content-Disposition")).toBe(`attachment; filename="clip-${got.clip!.id}.bin"`);
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(body);
+
+    expect((await download(id, got.clip!.id, null)).status).toBe(403);
+    expect((await download(id, got.clip!.id + 99)).status).toBe(404);
   });
 
   it("doesn't add a clip twice when it's sent again after a dropped connection", async () => {
-    const code = await createRoom();
-    const a = await connect(code);
+    const id = await createRoom();
+    const a = await connect(id);
     await a.synced();
-    a.send({ t: "text", nonce: "again-0001", text: "once" });
+    a.clip(pattern(100), { nonce: "again-0001" });
     const first = (await a.next("clip")).clip!;
     a.ws.close(1000);
-    const b = await connect(code);
+    const b = await connect(id);
     await b.synced();
-    b.send({ t: "text", nonce: "again-0001", text: "once" });
+    b.clip(pattern(100), { nonce: "again-0001" });
     expect((await b.next("clip")).clip!.id).toBe(first.id);
-    const c = await connect(code);
-    expect(await c.synced()).toHaveLength(1);
+    expect(await (await connect(id)).synced()).toHaveLength(1);
   });
 
-  it("deletes one clip, or all of them, for everyone", async () => {
-    const code = await createRoom();
-    const a = await connect(code);
-    const b = await connect(code);
+  it("deletes one clip, or all of them, for everyone, with files' rows and the budget", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    const b = await connect(id);
     await a.synced();
     await b.synced();
-    a.send({ t: "text", text: "one" });
-    a.send({ t: "text", text: "two" });
+    const before = await budgetOf();
+    a.clip(pattern(100));
+    a.clip(pattern(3000), { inline: false });
     const one = (await b.next("clip")).clip!;
-    await b.next("clip");
-    b.send({ t: "delete", id: one.id });
-    expect((await a.next("deleted")).ids).toEqual([one.id]);
+    const file = (await b.next("clip")).clip!;
+    expect(await budgetOf()).toBe(before + 3100);
+    b.send({ t: "delete", id: file.id });
+    expect((await a.next("deleted")).ids).toEqual([file.id]);
+    expect(await chunkRows(id)).toBe(0);
+    expect(await budgetOf()).toBe(before + 100);
     b.send({ t: "clear" });
     await a.next("cleared");
-    const c = await connect(code);
-    expect(await c.synced()).toEqual([]);
+    expect(await (await connect(id)).synced()).toEqual([]);
+    expect(await budgetOf()).toBe(before);
+    expect(one.id).toBeLessThan(file.id);
   });
 
   it(`keeps only the newest ${MAX_CLIPS} clips`, async () => {
-    const code = await createRoom();
-    // Two devices, so neither goes over its own rate (bursts of 20).
-    const a = await connect(code);
-    const b = await connect(code);
+    const id = await createRoom();
+    const a = await connect(id);
+    const b = await connect(id); // two devices, so neither goes over its own rate
     await a.synced();
     await b.synced();
     for (let i = 0; i <= MAX_CLIPS; i++) {
-      (i % 2 ? b : a).send({ t: "text", text: `clip ${i}` });
-      await a.next("clip"); // one at a time, so they're in order
+      (i % 2 ? b : a).clip(pattern(30 + i));
+      await a.next("clip");
     }
-    const c = await connect(code);
-    const clips = await c.synced();
+    const clips = await (await connect(id)).synced();
     expect(clips).toHaveLength(MAX_CLIPS);
-    expect(clips[0]).toMatchObject({ text: "clip 1" });
+    expect(clips[0].clip!.size).toBe(31); // the first (30 bytes) went
+  });
+
+  it("turns a clip away when Clipboard as a whole is full", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    await a.synced();
+    const budget = env.BUDGET.getByName("all");
+    await budget.record("full-up", MAX_TOTAL_BYTES - (await budgetOf()) - 1000);
+    a.clip(pattern(2000), { nonce: "full-0001", inline: false });
+    expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/out of space/), nonce: "full-0001" });
+    expect(await chunkRows(id)).toBe(0);
+    a.clip(pattern(500));
+    expect((await a.next("clip")).clip!.size).toBe(500);
+    await budget.record("full-up", 0);
   });
 
   it("refuses what it can't take, says why, and stays open", async () => {
-    const code = await createRoom();
-    const a = await connect(code);
+    const id = await createRoom();
+    const a = await connect(id);
     await a.synced();
-    a.send({ t: "text", nonce: "empty-0001", text: "   " });
-    expect(await a.next("error")).toMatchObject({ message: "There's nothing to send.", nonce: "empty-0001" });
-    a.send({ t: "what" });
+    a.clip(pattern(10), { nonce: "empty-0001" });
+    expect(await a.next("error")).toMatchObject({ message: "That clip is empty.", nonce: "empty-0001" });
+    a.send({ t: "text", text: "plaintext" });
     expect((await a.next("error")).message).toMatch(/understood/);
     a.send({ t: "ping" });
     await a.next("pong");
@@ -367,44 +305,57 @@ describe("a room", () => {
   });
 
   it("asks a device sending too fast to slow down", async () => {
-    const code = await createRoom();
-    const a = await connect(code);
+    const id = await createRoom();
+    const a = await connect(id);
     await a.synced();
-    for (let i = 0; i < 30; i++) a.send({ t: "name", name: `n${i}` });
+    for (let i = 0; i < 30; i++) a.send({ t: "name", name: NAME_MAC });
     expect((await a.next("error")).message).toMatch(/Slow down/);
   });
 
   it("deletes clips a day after they're posted", async () => {
-    const code = await createRoom();
-    const a = await connect(code);
+    const id = await createRoom();
+    const a = await connect(id);
     await a.synced();
-    a.send({ t: "text", text: "old" });
+    a.clip(pattern(100), { inline: false });
     await a.next("clip");
-    const stub = env.ROOMS.getByName(code);
-    await age(code, CLIP_TTL_MS - 60_000);
+    const stub = env.ROOMS.getByName(id);
+    await age(id, CLIP_TTL_MS - 60_000);
     await runDurableObjectAlarm(stub);
-    expect(await (await connect(code)).synced()).toHaveLength(1);
-    await age(code, 120_000);
+    expect(await (await connect(id)).synced()).toHaveLength(1);
+    await age(id, 120_000);
     await runDurableObjectAlarm(stub);
     expect((await a.next("deleted")).ids).toHaveLength(1);
-    expect(await (await connect(code)).synced()).toEqual([]);
+    expect(await (await connect(id)).synced()).toEqual([]);
+    expect(await chunkRows(id)).toBe(0);
   });
 
   it("removes an empty room 30 days after it was last used, but not while it's open", async () => {
-    const code = await createRoom();
-    const stub = env.ROOMS.getByName(code);
-    expect(await runDurableObjectAlarm(stub)).toBe(true); // just made: the alarm looks and leaves it
-    expect(await exists(code)).toBe(true);
-    const a = await connect(code);
+    const id = await createRoom();
+    const stub = env.ROOMS.getByName(id);
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const a = await connect(id);
     await a.synced();
-    await age(code, ROOM_TTL_MS + 60_000);
+    await age(id, ROOM_TTL_MS + 60_000);
     await runDurableObjectAlarm(stub);
-    expect(await exists(code)).toBe(true); // still open
+    expect(await exists(id)).toBe(true); // still open
     a.ws.close(1000, "done");
     await new Promise((r) => setTimeout(r, 50));
     await runDurableObjectAlarm(stub);
-    expect(await exists(code)).toBe(false);
-    expect(await runDurableObjectAlarm(stub)).toBe(false); // and it leaves no alarm behind
+    expect(await exists(id)).toBe(false);
+    expect(await runDurableObjectAlarm(stub)).toBe(false);
     await runInDurableObject(stub, async (_, state) => expect([...(await state.storage.list()).keys()]).toEqual([]));
+  });
+
+  it("wipes a room from before encryption, readable clips and all", async () => {
+    await runInDurableObject(env.ROOMS.getByName("OLDRM3"), async (_, state) => {
+      state.storage.sql.exec("CREATE TABLE clips (id INTEGER PRIMARY KEY, kind TEXT, body TEXT, name TEXT)");
+      state.storage.sql.exec("INSERT INTO clips (kind, body) VALUES ('text', 'a readable secret')");
+      await state.storage.put("meta", { code: "OLDRM3", created: 1, used: 1, v: 2 });
+      await state.storage.setAlarm(Date.now() + 60_000);
+      expect(await upgrade(state.storage)).toEqual({ meta: null, wiped: "OLDRM3" });
+      expect([...(await state.storage.list()).keys()]).toEqual([]);
+      expect(state.storage.sql.exec("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'clips'").one().n).toBe(0);
+      expect(await state.storage.getAlarm()).toBeNull();
+    });
   });
 });

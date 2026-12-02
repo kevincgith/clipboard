@@ -1,6 +1,6 @@
 # Clipboard
 
-Paste on one device, see it on the other. Open a room, join it on your other device with its 6-character code (or the link), and anything you paste shows up on every device in the room straight away.
+Paste on one device, see it on the other. Open a room, join it on your other device with its 10-character code (or the link), and anything you paste shows up on every device in the room straight away. Everything is end-to-end encrypted.
 
 - **Paste anywhere** on the page (⌘V / Ctrl+V) and it's sent at once: text, an image or a file. Text pasted into the box waits for **Send** (⌘Enter / Ctrl+Enter), so you can edit it first. **Paste** reads your clipboard and sends it (the browser may ask first); on a phone that's the one-tap way. **Attach** picks a photo or any file, and files can be dragged onto the page.
 - **Files.** Any file up to 20 MB. Pictures (PNG, JPEG, WebP, GIF) show in the room; anything else shows as a card with its name and size, and each device downloads it when someone taps **Download**.
@@ -8,7 +8,8 @@ Paste on one device, see it on the other. Open a room, join it on your other dev
 - **Who's here.** Each device has a name (guessed from the device, changed at the foot of the page). The room shows which other devices have it open, and each clip who sent it.
 - **Reconnects by itself.** A clip sent while the connection is down waits and goes when it's back, once.
 - **Limits.** Text up to 256 KB; files up to 20 MB. Pictures up to about 660 KB as sent: bigger ones are shrunk before sending (WebP, or JPEG where the browser can't make WebP). A room keeps its newest 30 clips (500 MB in all) and up to 20 devices, and all rooms together keep to 3 GB.
-- **Privacy.** There are no accounts: anyone with the room code can see and delete what's in it, so don't paste passwords. Clips are deleted 24 hours after they're posted; a room 30 days after it was last used. Your rooms are listed on the home screen of each device that opened them (Forget takes one off the list; the room itself stays).
+- **End-to-end encrypted.** The room code is the key, and it never leaves your devices (in a link it's after the `#`, which browsers don't send to any server). Each browser stretches the code with PBKDF2-SHA256 (600,000 rounds) into a secret, and from that derives an AES-GCM-256 key and the room's id (HKDF). Only the id goes to the server. Text, pictures, files, file names and types, and device names are all encrypted before they leave the browser, so the server (Cloudflare) only ever stores and relays ciphertext. What it can still see: the room id, devices' IP addresses, when things are sent, how big they are, and how many devices are in a room.
+- **Privacy.** There are no accounts: anyone with the room code can read and delete what's in it, so share it only with people you trust. Clips are deleted 24 hours after they're posted; a room 30 days after it was last used. Your rooms are listed on the home screen of each device that opened them (Forget takes one off the list; the room itself stays). The page is served by GitHub Pages: the encryption is only as trustworthy as the page's code, so that repository is part of what you trust.
 
 The page is a single `index.html` served by GitHub Pages at <https://app.kevinlhc.com/clipboard/>. Rooms live on a small Cloudflare Worker in [`worker/`](worker/README.md): one Durable Object per room, kept in step over WebSockets.
 

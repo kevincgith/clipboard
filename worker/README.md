@@ -1,6 +1,8 @@
 # clipboard-room
 
-The server behind Clipboard's rooms: a Cloudflare Worker with one Durable Object per room. Each room
+The server behind Clipboard's rooms: a Cloudflare Worker with one Durable Object per room. Rooms are
+end-to-end encrypted: this server only ever sees a room's id (derived from its code in the browser) and
+ciphertext. Each room
 keeps its clips in its own (SQLite-backed) storage, and every device that has it open holds a WebSocket
 to it, accepted with the Hibernation API, so a quiet room costs nothing while it waits. It runs on the
 Workers free plan. Built the same way as `marksix-pool`.
@@ -22,32 +24,35 @@ consistent and has no sockets; polling a database wouldn't be instant.)
 
 ## How it works
 
-- `POST /rooms` answers `201 {"code":"KQF39E"}`. Codes are 6 characters from
-  `34679ACDEFGHJKMNPQRTUVWXY`, in any case.
-- `GET /rooms/<CODE>` answers `{code, devices, full}`, or `404`.
-- `GET /rooms/<CODE>/ws` is the WebSocket. On connecting the page is sent
-  `{"t":"room","code","you","peers","ttl"}` (`you`: this connection's id; `peers`: `[{id, name}]` of
-  everyone connected), then each clip, oldest first, as `{"t":"clip","clip":…}`, then `{"t":"synced"}`.
+- **Ids, not codes.** The page makes a room's 10-character code itself and keeps it: it derives the
+  room's id from it (PBKDF2-SHA256, 600,000 rounds, then HKDF; 32 hex characters) along with the AES-GCM
+  key, and only the id comes here. Old 6-character rooms, which held readable clips, wipe themselves
+  the next time they wake.
+- `POST /rooms` with `{"id":"<32 hex>"}` answers `201`, or `409` if that id is taken (the page picks
+  another code).
+- `GET /rooms/<id>` answers `{code, devices, full}`, or `404`.
+- `GET /rooms/<id>/ws` is the WebSocket. On connecting the page is sent `{"t":"room","you","peers","ttl"}`
+  (`you`: this connection's id; `peers`: `[{id, name}]`, names encrypted), then each clip, oldest first,
+  then `{"t":"synced"}`.
+- **Binary messages**, both ways, are a 4-byte big-endian length, that many bytes of JSON, then a body.
 - A page sends:
-  - `{"t":"name","name"}` the device's name (up to 30 characters; sent first after connecting).
-  - `{"t":"text","nonce","text"}` text, up to 256 KB of UTF-8.
-  - `{"t":"image","nonce","mime","w","h","data"}` an image: PNG, JPEG, WebP or GIF, base64, up to
-    900,000 characters (so the message stays under 1 MiB). Its first bytes must match `mime`.
-  - A file, as a **binary** message: a 4-byte big-endian length, that many bytes of JSON
-    `{"t":"file","nonce","name","mime"}`, then the file itself (1 byte to 20 MB). The room keeps it in
-    1 MiB rows (a row can be at most 8 MB; a message the room receives at most 32 MiB) and sends
-    everyone a `file` clip, without the bytes.
+  - a clip, as a binary message: `{"t":"clip","nonce","meta","inline"}` then its encrypted body.
+    `meta` is base64 of the encrypted description (text / picture with its type and size / file with
+    its name and type). `inline` bodies (text, pictures; up to 1 MiB) are sent on to every device; others
+    (files; up to 20 MiB) are kept in 1 MiB rows (a row can be at most 8 MB; a message the room receives
+    at most 32 MiB) and downloaded on request.
+  - `{"t":"name","name"}` the device's name, encrypted (base64).
   - `{"t":"delete","id"}` and `{"t":"clear"}`.
-- Every device, the sender included, then gets `{"t":"clip","clip":{id, kind, text | mime+data+w+h |
-  name+mime+size, by, from, at, nonce}}`, `{"t":"deleted","ids"}`, `{"t":"cleared"}`, or `{"t":"peers","peers"}`. `nonce`
-  is the sender's own id for a clip: a clip sent again with the same nonce (after a dropped connection)
-  isn't added twice, its sender just gets it back. Put `nonce` before the text in the JSON.
-- A message that can't be taken (empty, too big, not an image, over the rate) is answered
+- Every device, the sender included, then gets each clip as a binary message
+  `{"t":"clip","clip":{id, meta, inline, size, by, from, at, nonce}}` plus the body when it's inline;
+  or `{"t":"deleted","ids"}`, `{"t":"cleared"}`, `{"t":"peers","peers"}`. `nonce` is the sender's own id
+  for a clip: one sent again with the same nonce (after a dropped connection) isn't added twice.
+- A message that can't be taken (empty, too big, over the rate) is answered
   `{"t":"error","message","nonce?"}`; malformed ones are too, and the socket stays open.
   `{"t":"ping"}` is answered `{"t":"pong"}` without waking the room.
-- `GET /rooms/<CODE>/files/<id>` (from an allowed page) is a file's bytes, streamed from its rows, always as
-  `application/octet-stream` with `Content-Disposition: attachment` and `nosniff`, so nothing uploaded can
-  run on this domain.
+- `GET /rooms/<id>/files/<clip>` (from an allowed page) is a file's encrypted bytes, streamed from its
+  rows, as `application/octet-stream` with `Content-Disposition: attachment` and `nosniff`. The page
+  decrypts it and saves it under its real name.
 - There are no accounts: anyone with the code may read and delete anything in the room.
 - Only pages in `ALLOWED_ORIGINS` (and localhost) may use it. Per address, 10 rooms a minute may be made
   and 30 lookups or connections a minute opened; each connection may send bursts of 20, then 3 a
