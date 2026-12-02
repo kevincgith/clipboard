@@ -167,12 +167,12 @@
   .recent .when { color: var(--muted); font-size: var(--fs-sm); }
 
   /* ---------- room ---------- */
-  .roomhead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .codebtn { display: flex; flex-direction: column; align-items: flex-start; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; border-radius: var(--r-sm); }
-  .codebtn .label { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; display: flex; gap: 6px; align-items: center; }
-  .codebtn .label svg.i { width: 13px; height: 13px; opacity: 0; transition: opacity .15s; }
-  .codebtn:hover .label svg.i, .codebtn:focus-visible .label svg.i { opacity: 1; }
-  .codebtn .code { font-family: var(--mono); font-size: 2rem; font-weight: 700; letter-spacing: .12em; line-height: 1.15; }
+  .roomcard { padding: 12px 14px; }
+  .roomhead { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+  .codebtn { display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); background: none; border: 0; padding: 0; cursor: pointer; border-radius: var(--r-sm); }
+  .codebtn svg.i { width: 14px; height: 14px; color: var(--faint); }
+  .codebtn .code { font-family: var(--mono); font-size: 1.25rem; font-weight: 700; letter-spacing: .1em; white-space: nowrap; }
+  .who { flex: 1 1 160px; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; background: var(--bg); color: var(--muted); white-space: nowrap; }
   .pill.on { background: var(--hit-soft); color: var(--hit); }
   .pill.wait { background: var(--wait-soft); color: var(--wait); }
@@ -180,15 +180,15 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
   .pill.wait .dot { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .3; } }
-  .sealed { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: var(--fs-xs); color: var(--muted); }
+  .sealed { display: flex; align-items: center; gap: 6px; margin: 0 0 0 auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
   .sealed svg.i { width: 14px; height: 14px; color: var(--hit); }
-  .devices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .devices { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); background: var(--bg); font-size: var(--fs-xs); font-weight: 600; }
   .chip svg.i { width: 14px; height: 14px; color: var(--muted); }
   .chip.me { color: var(--muted); }
   .chip .you { font-weight: 500; color: var(--faint); }
 
-  .invite { margin-top: 14px; padding: 14px; border-radius: var(--r-md); background: var(--accent-soft); }
+  .invite { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft); }
   .invite p { margin: 0 0 10px; font-size: var(--fs-sm); }
   .invite .url { display: flex; gap: 8px; }
   .invite .url input { height: var(--h-sm); font-family: var(--mono); font-size: var(--fs-sm); background: var(--card); }
@@ -228,6 +228,36 @@
   .clip .file svg.i { width: 26px; height: 26px; color: var(--accent); stroke-width: 1.6; }
   .clip .file b { display: block; font-weight: 600; word-break: break-word; overflow-wrap: anywhere; }
   .clip .file span { font-size: var(--fs-xs); color: var(--muted); }
+  /* Grid view: every clip a small card of one size showing the start of it,
+     with its main action along the foot. Text opens in place when tapped
+     (.open: the whole clip, across the row). */
+  .clips.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; } /* dense: the cards after an open one fill the row it left */
+  @media (min-width: 600px) { .clips.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 6px 10px 54px 12px; }
+  .grid .clip .meta { min-height: 28px; margin-bottom: 2px; min-width: 0; }
+  .grid .clip .meta b, .grid .clip .meta .when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grid .clip .meta svg.i, .grid .clip .meta .sep { flex: none; }
+  .grid .clip .acts { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: 0; }
+  .grid .clip .acts .copy { order: -1; flex: 1; min-width: 0; padding: 0 8px; margin-right: 4px; }
+  .grid .clip .acts .full { order: 0; flex: none; width: var(--h-sm); padding: 0; margin: 0; gap: 0; font-size: 0; border-color: transparent; color: var(--muted); }
+  .grid .clip.has-orig .acts .save { display: none; }
+  .grid .clip .body { flex: 1; min-height: 0; margin: 0; overflow: hidden; border-radius: var(--r-md); }
+  .grid .clip .foot, .grid .clip .more { display: none; }
+  .grid .clip .folded { max-height: none; mask-image: none; -webkit-mask-image: none; }
+  .grid .clip .txt { font-size: var(--fs-sm); }
+  .grid .clip pre.txt { font-size: var(--fs-xs); padding: 8px 10px; min-height: 100%; }
+  .grid .clip.k-text .body { cursor: pointer; }
+  .grid .clip.k-text:not(.open) .body { mask-image: linear-gradient(#000 70%, transparent); -webkit-mask-image: linear-gradient(#000 70%, transparent); }
+  .grid .clip .picbtn { width: 100%; height: 100%; }
+  .grid .clip img.pic { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+  .grid .clip .file { flex-direction: column; align-items: flex-start; gap: 8px; height: 100%; }
+  .grid .clip .file b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: var(--fs-sm); }
+  .grid .clip.open { grid-column: 1 / -1; height: auto; }
+  .grid .clip.open .txt { font-size: var(--fs-md); }
+  .grid .clip.open pre.txt { font-size: var(--fs-sm); }
+  .grid .clip.open .foot { display: block; }
+  .grid .clip.open .acts { justify-content: flex-end; }
+  .grid .clip.open .acts .copy { order: 0; flex: none; padding: 0 12px; margin: 0 0 0 4px; }
   .empty { text-align: center; padding: 34px 20px; color: var(--muted); border: 1.5px dashed var(--border); border-radius: var(--r-lg); }
   .empty svg.i { width: 30px; height: 30px; color: var(--faint); stroke-width: 1.6; margin-bottom: 8px; }
   .empty b { display: block; color: var(--text); margin-bottom: 4px; }
@@ -261,7 +291,9 @@
     .card { padding: 16px; }
     .hero { padding: 22px 18px 18px; }
     .hero h1 { font-size: 1.4rem; }
-    .codebtn .code { font-size: 1.7rem; }
+    /* The code and Invite on one line; who's here and the lock under them. */
+    .who { order: 3; flex-basis: 100%; }
+    #inviteBtn { margin-left: auto; }
     .composer .bar .hint { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -303,17 +335,20 @@
 
   <!-- ---------- room ---------- -->
   <section id="room" hidden>
-    <div class="card">
+    <!-- One row where there's room: the code, who's here, the lock, Invite. -->
+    <div class="card roomcard">
       <div class="roomhead">
-        <button class="codebtn" id="codeBtn" type="button" title="Copy the code">
-          <span class="label">Room code <span id="copyCodeIcon"></span></span>
+        <button class="codebtn" id="codeBtn" type="button" title="Copy the room code">
+          <span class="sr">Room code</span>
           <span class="code" id="roomCode"></span>
+          <span id="copyCodeIcon"></span>
         </button>
-        <span class="grow"></span>
+        <div class="who">
+          <div class="devices" id="devices"></div>
+          <p class="sealed" id="sealed" title="The room code is the key. It stays on your devices: the server only ever gets scrambled data."></p>
+        </div>
         <button class="ghost small" id="inviteBtn" type="button"></button>
       </div>
-      <div class="devices" id="devices"></div>
-      <p class="sealed" id="sealed" title="The room code is the key. It stays on your devices: the server only ever gets scrambled data."></p>
       <div class="invite" id="invite" hidden>
         <p id="inviteText"></p>
         <div class="url">
@@ -339,6 +374,7 @@
     <div class="listhead" id="listHead">
       <h2>Clips<span class="count" id="clipCount"></span></h2>
       <span class="grow"></span>
+      <button class="icon" id="viewBtn" type="button"></button>
       <button class="danger small" id="clearBtn" type="button" title="Delete every clip, for everyone in the room"></button>
     </div>
     <div class="clips" id="clips"></div>
@@ -377,7 +413,7 @@
   // encryption" below.
   const CODE_ALPHABET = "34679ACDEFGHJKMNPQRTUVWXY", CODE_LEN = 10;
   const CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{10}$/, OLD_CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{6}$/;
-  const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", MINE_KEY = "clipboard.mine.";
+  const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", MINE_KEY = "clipboard.mine.", VIEW_KEY = "clipboard.view";
   const PING_FRAME = '{"t":"ping"}', PING_MS = 25000, QUIET_MS = 60000;
   const FULL_RETRY_MS = 15000, BUSY_RETRY_MS = 60000, LOOKUP_MS = 4000;
   // What the server takes (worker/src/model.ts).
@@ -412,6 +448,8 @@
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
+    grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    list: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   };
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1199,7 +1237,7 @@
   const originalOf = c => c.original && room ? [...room.clips.values()].find(o => o.kind === "file" && o.nonce === c.original) || null : null;
 
   function clipEl(c, pending) {
-    const card = el("article", "clip" + (pending ? " pending" : ""));
+    const card = el("article", `clip k-${c.kind}` + (pending ? " pending" : ""));
     const meta = el("div", "meta");
     const mine = pending || room.mine.has(c.from);
     meta.append(icon(deviceIcon(pending ? myName() : c.by)), el("b", "", mine ? "You" : c.by), el("span", "sep", "·"));
@@ -1239,6 +1277,13 @@
         txt.append(a);
       } else txt.textContent = c.text;
       body.append(txt);
+      // In the grid a card shows only the start of the text: tapping it
+      // opens the whole clip in place, and again closes it. (Not when the
+      // tap was on its link, or ended a selection.)
+      body.onclick = e => {
+        if (view !== "grid" || e.target.closest("a, button") || String(getSelection())) return;
+        if (card.classList.toggle("open")) card.scrollIntoView({ block: "nearest" });
+      };
       const lines = c.text.split("\n").length, bytes = utf8Bytes(c.text);
       if (c.text.length > FOLD_CHARS || lines > FOLD_LINES) {
         txt.classList.add("folded");
@@ -1253,7 +1298,7 @@
 
     if (pending) return card;
     if (c.kind === "image") {
-      const save = el("a", "icon");
+      const save = el("a", "icon save");
       save.href = c.url;
       save.download = `clip-${c.id}.${c.mime.split("/")[1].replace("jpeg", "jpg")}`;
       save.title = "Save the image";
@@ -1274,7 +1319,9 @@
       if (orig) send({ t: "delete", id: orig.id }, true);
     }, "icon warn"));
     if (orig) {
-      const full = el("button", "ghost small copy");
+      // (In the grid, where there's less room, this stands in for Save.)
+      const full = el("button", "ghost small copy full");
+      card.classList.add("has-orig");
       full.type = "button";
       full.title = `Download the original (${fmtBytes(orig.size)})`;
       iconLabel(full, "download", "Full size");
@@ -1304,6 +1351,25 @@
     acts.append(copy);
     return card;
   }
+
+  // How the clips are laid out: a grid of small cards, or a list of whole
+  // clips. Kept on this device.
+  let view = store.get(VIEW_KEY, "grid") === "list" ? "list" : "grid";
+  function showView() {
+    const grid = view === "grid", label = grid ? "Show as a list" : "Show as a grid";
+    clipsEl.classList.toggle("grid", grid);
+    const b = $("viewBtn");
+    b.replaceChildren(icon(grid ? "list" : "grid"));
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    for (const e of clipsEl.querySelectorAll(".clip.open")) e.classList.remove("open");
+  }
+  $("viewBtn").onclick = () => {
+    view = view === "grid" ? "list" : "grid";
+    store.set(VIEW_KEY, view);
+    showView();
+  };
+  showView();
 
   const STATUS = { live: ["on", "Live"], connecting: ["wait", "Connecting"], reconnecting: ["wait", "Reconnecting"], offline: ["off", "Offline"], gone: ["off", "Room closed"] };
   function render() {
@@ -1337,7 +1403,9 @@
       return c;
     };
     devices.replaceChildren(chip(myName(), true), ...others.map(p => chip(p.name, false)));
-    const inviteOpen = !gone && (r.inviteOpen ?? (r.status === "live" && !others.length));
+    // Shown by itself only in a room with nothing in it and nobody else: one
+    // that's in use keeps its space for the clips.
+    const inviteOpen = !gone && (r.inviteOpen ?? (r.status === "live" && !others.length && !r.clips.size));
     $("invite").hidden = !inviteOpen;
     $("inviteBtn").hidden = gone;
     iconLabel($("inviteBtn"), "invite", inviteOpen ? "Hide" : "Invite");
