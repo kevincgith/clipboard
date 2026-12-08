@@ -839,7 +839,11 @@
   function guessName() {
     const ua = navigator.userAgent;
     if (/iPhone/.test(ua)) return "iPhone";
-    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+    if (/iPad/.test(ua)) return "iPad";
+    // A "Mac" with a touch screen is an iPad, or an iPhone asking for desktop
+    // sites: its screen tells which (iPhones are under 450 points across,
+    // iPads over 700).
+    if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return Math.min(screen.width, screen.height) < 600 ? "iPhone" : "iPad";
     if (/Android/.test(ua)) return /Mobile/.test(ua) ? "Android phone" : "Android tablet";
     if (/CrOS/.test(ua)) return "Chromebook";
     if (/Mac/.test(ua)) return "Mac";
@@ -2063,7 +2067,8 @@
     b.replaceChildren(icon(ico));
     b.title = `Layout: ${name}`;
     b.setAttribute("aria-label", `Layout: ${name}. Change it`);
-    for (const e of clipsEl.querySelectorAll(".clip.open")) e.classList.remove("open");
+    // Opened cards close, except one being edited: its editor needs the room.
+    for (const e of clipsEl.querySelectorAll(".clip.open:not(.editing)")) e.classList.remove("open");
   }
   $("viewBtn").onclick = () => {
     view = { grid: "fill", fill: "list", list: "grid" }[view];
