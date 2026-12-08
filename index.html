@@ -260,6 +260,7 @@
   .invite .url { display: flex; gap: 8px; }
   .invite .url input { height: var(--h-sm); font-family: var(--mono); font-size: var(--fs-sm); background: var(--card); }
 
+  .composer .titlein { display: block; height: var(--h-sm); margin-bottom: 8px; font-weight: 600; }
   .composer textarea { display: block; min-height: 5.2em; max-height: 16em; height: auto; padding: 11px 12px; resize: none; line-height: 1.45; overflow-y: auto; }
   .composer .bar { display: flex; align-items: center; gap: 4px; margin-top: 10px; }
   .composer .bar .icon { width: auto; padding: 0 10px; gap: 6px; font-size: var(--fs-sm); font-weight: 600; }
@@ -517,6 +518,7 @@
     </div>
 
     <div class="card composer" id="composer">
+      <input type="text" id="titleInput" class="titlein" maxlength="100" autocomplete="off" placeholder="Title (optional)" aria-label="Title for what you send next (optional)">
       <textarea id="text" rows="3" placeholder="Type or paste here" aria-label="Text to send" spellcheck="false"></textarea>
       <div class="bar">
         <button class="icon" id="pasteBtn" type="button" title="Send what's on your clipboard" hidden></button>
@@ -1061,6 +1063,7 @@
     clipEls.clear();
     clipsEl.replaceChildren();
     textEl.value = "";
+    $("titleInput").value = "";
     sizeText();
     render();
     // Turning the code into the key takes a moment (on purpose: it's what
@@ -1357,13 +1360,20 @@
     };
     r.sending = r.sending.then(go, go).catch(() => {});
   }
-  function sendText(text) {
+  // A clip about to go, with the title given in the composer (if any), on
+  // what's sent and on its card while it goes.
+  const titled = (item, title) => {
+    const t = cleanTitle(title || "");
+    if (t) { item.meta.title = t; item.preview.title = t; }
+    return item;
+  };
+  function sendText(text, title = "") {
     if (!room || !unlocked()) return false;
     if (!text.trim()) { toast("There's nothing to send."); return false; }
     if (utf8Bytes(text) > MAX_TEXT_BYTES) { toast(`That's ${fmtBytes(utf8Bytes(text))}: text can be up to 256 KB.`); return false; }
     const n = nonce();
     room.queued.add(n); // waiting its turn to go
-    enqueue(async () => [{ nonce: n, meta: { k: "text" }, bytes: te.encode(text), inline: true, preview: { kind: "text", text } }]);
+    enqueue(async () => [titled({ nonce: n, meta: { k: "text" }, bytes: te.encode(text), inline: true, preview: { kind: "text", text } }, title)]);
     return n;
   }
   const readFile = async f => { try { return await blobBytes(f); } catch { throw new Error("That file couldn't be read."); } };
@@ -1386,13 +1396,14 @@
   // A picture is shown in the room. If it had to be made smaller to show,
   // the full-size original goes too, as a file (first, and hidden: the
   // picture links to it). A picture the browser can't open goes as a file.
-  function sendImage(blob) {
+  function sendImage(blob, title = "") {
     if (!room || !unlocked()) return;
     const r = room;
     enqueue(async () => {
       const key = await notSentYet(r, await readFile(blob), blob.name && blob.name !== "image.png" ? cleanFileName(blob.name) : "");
       if (!key) return [];
       const items = await imageItems(blob);
+      titled(items[items.length - 1], title); // the one shown (not its hidden original)
       r.sentFiles.set(key, items[items.length - 1].nonce); // the one shown
       return items;
     });
@@ -1419,14 +1430,14 @@
   }
   // Any file: the room keeps it, and the other devices download it when
   // someone taps Download.
-  function sendFile(file) {
+  function sendFile(file, title = "") {
     if (!room || !unlocked()) return;
     const what = file.name ? `"${cleanFileName(file.name)}"` : "That file";
     if (!file.size) return toast(`${what} is empty (or a folder).`);
     if (file.size > MAX_FILE_BYTES) return toast(`${what} is over the ${MAX_FILE_BYTES / 1024 / 1024} MB limit.`);
     const r = room;
     enqueue(async () => {
-      const item = await fileItem(file);
+      const item = titled(await fileItem(file), title);
       const key = await notSentYet(r, item.bytes, item.meta.name);
       if (!key) return [];
       r.sentFiles.set(key, item.nonce);
@@ -1435,13 +1446,13 @@
   }
   // A picked, pasted or dropped file: a picture is shown in the room (and
   // made smaller if need be); anything else goes as a file.
-  const sendAny = f => f.type.startsWith("image/") ? sendImage(f) : sendFile(f);
+  const sendAny = (f, title) => f.type.startsWith("image/") ? sendImage(f, title) : sendFile(f, title);
   // Several at once (picked, pasted or dropped together): each its own
   // clip, in the order given.
-  function sendFiles(list) {
+  function sendFiles(list, title = "") {
     const files = [...list];
     if (!files.length || !room || !unlocked()) return;
-    for (const f of files) sendAny(f);
+    for (const f of files) sendAny(f, title);
     if (files.length > 1) toast(`Sending ${files.length} files`);
   }
   // How far a file still on its way has got.
@@ -1515,7 +1526,7 @@
     const inBox = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
     const cells = dt.types.includes("text/html") && dt.getData("text/plain") && [...dt.files].every(f => f.type.startsWith("image/"));
     if (inBox && cells) return;
-    if (dt.files.length) { e.preventDefault(); sendFiles(dt.files); return; }
+    if (dt.files.length) { e.preventDefault(); sendFiles(dt.files, takeTitle()); return; }
     if (inBox) return;
     const text = dt.getData("text/plain");
     if (!text) return;
@@ -1529,8 +1540,8 @@
     const r = room, last = r?.lastPasted;
     if (!r) return;
     if (last && last.text === text && stillThere(r, last.nonce)) return toast("That's already in the room.");
-    const n = sendText(text);
-    if (n) { r.lastPasted = { text, nonce: n }; sentToast(); }
+    const n = sendText(text, titleEl.value);
+    if (n) { titleEl.value = ""; r.lastPasted = { text, nonce: n }; sentToast(); }
   }
   // The text box grows with what's in it (up to its max-height).
   function sizeText() {
@@ -1540,15 +1551,25 @@
   }
   textEl.addEventListener("input", sizeText);
   $("sendBtn").onclick = () => {
-    if (sendText(textEl.value)) { textEl.value = ""; sizeText(); if (hasKeyboard) textEl.focus(); }
+    if (sendText(textEl.value, titleEl.value)) { textEl.value = ""; titleEl.value = ""; sizeText(); if (hasKeyboard) textEl.focus(); }
   };
   textEl.addEventListener("keydown", e => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("sendBtn").click(); }
   });
+  // The title box: what's in it goes on the next thing sent from this
+  // device (typed, pasted, attached or dropped), then it's cleared. Enter
+  // moves on to the text; ⌘/Ctrl Enter sends.
+  const titleEl = $("titleInput");
+  const takeTitle = () => { const t = titleEl.value; titleEl.value = ""; return t; };
+  titleEl.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (e.metaKey || e.ctrlKey) $("sendBtn").click(); else textEl.focus();
+  });
   $("fileInput").onchange = e => {
     const files = [...e.target.files];
     e.target.value = "";
-    sendFiles(files);
+    sendFiles(files, takeTitle());
   };
   // Read the clipboard (the browser may ask first) and send what's on it.
   const canReadClipboard = !!(navigator.clipboard && (navigator.clipboard.read || navigator.clipboard.readText));
@@ -1559,7 +1580,7 @@
         const items = await navigator.clipboard.read();
         for (const item of items) {
           const type = item.types.find(t => t.startsWith("image/"));
-          if (type) return sendImage(await item.getType(type));
+          if (type) return sendImage(await item.getType(type), takeTitle());
         }
         for (const item of items) {
           if (item.types.includes("text/plain")) {
@@ -1586,7 +1607,7 @@
     e.preventDefault();
     dragDepth = 0;
     dropEl.hidden = true;
-    sendFiles(e.dataTransfer.files);
+    sendFiles(e.dataTransfer.files, takeTitle());
   });
 
   // ---------- downloading a file ----------
