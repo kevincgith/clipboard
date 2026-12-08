@@ -291,6 +291,24 @@ describe("a room", () => {
     expect((await held(id)) - empty).toBeGreaterThanOrEqual(28 + bigMeta.length);
   });
 
+  it("tells every device how full the room is, on opening and after each change", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    const room = (await a.next("room")) as Msg & { bytes?: number; maxBytes?: number };
+    expect(room.bytes).toBe(0); // the room's own overhead isn't shown
+    expect(room.maxBytes).toBe(500 * 1024 * 1024);
+    await a.synced();
+    const b = await connect(id);
+    await b.synced();
+    a.clip(pattern(1000));
+    const clip = (await b.next("clip")).clip!;
+    const after = (await b.next("usage")) as Msg & { bytes: number };
+    expect(after.bytes).toBe((await held(id)) - ROOM_OVERHEAD);
+    expect(after.bytes).toBeGreaterThan(1000);
+    a.send({ t: "delete", id: clip.id });
+    expect(((await b.next("usage", (m) => (m as Msg & { bytes: number }).bytes === 0)) as Msg & { bytes: number }).bytes).toBe(0);
+  });
+
   it("keeps up to MAX_CLIPS clips, letting the oldest go", async () => {
     const id = await createRoom();
     // A room already full (put straight in, past the rate limit).

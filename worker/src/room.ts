@@ -187,7 +187,7 @@ export class Room extends DurableObject<Env> {
     server.serializeAttachment(conn);
     // The room, then each clip oldest first (one message each, so no message
     // gets too big), then "synced": the page now has all of it.
-    this.send(server, { t: "room", you: conn.id, title: meta.title ?? "", peers: this.peers(), ttl: CLIP_TTL_MS, big: BIG_CLIP_BYTES, roomTtl: ROOM_TTL_MS });
+    this.send(server, { t: "room", you: conn.id, title: meta.title ?? "", peers: this.peers(), ttl: CLIP_TTL_MS, big: BIG_CLIP_BYTES, roomTtl: ROOM_TTL_MS, bytes: this.clipBytes(), maxBytes: MAX_ROOM_BYTES });
     for (const r of this.sql.exec<Row>("SELECT * FROM clips ORDER BY id")) this.sendRaw(server, clipFrame(r));
     this.send(server, { t: "synced" });
     this.broadcastPeers();
@@ -376,13 +376,20 @@ export class Room extends DurableObject<Env> {
     return ids;
   }
 
-  // All the room takes: every clip (body, details, sender) and the room.
-  private totalBytes(): number {
-    return ROOM_OVERHEAD + this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(${CLIP_BYTES_SQL}), 0) AS n FROM clips`).one().n;
+  // What the room's clips take (body, details, sender): what MAX_ROOM_BYTES
+  // limits, and what pages show as how full the room is.
+  private clipBytes(): number {
+    return this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(${CLIP_BYTES_SQL}), 0) AS n FROM clips`).one().n;
   }
 
-  // Tell the budget what this room holds now.
+  // All the room takes: its clips and the room itself.
+  private totalBytes(): number {
+    return ROOM_OVERHEAD + this.clipBytes();
+  }
+
+  // Tell every device how full the room is now, and the budget what it holds.
   private async report() {
+    this.broadcast({ t: "usage", bytes: this.clipBytes() });
     try {
       await this.budget.record(this.meta!.code, this.totalBytes());
     } catch {

@@ -31,9 +31,10 @@ consistent and has no sockets; polling a database wouldn't be instant.)
 - `POST /rooms` with `{"id":"<32 hex>"}` answers `201`, or `409` if that id is taken (the page picks
   another code).
 - `GET /rooms/<id>` answers `{code, devices, full}`, or `404`.
-- `GET /rooms/<id>/ws` is the WebSocket. On connecting the page is sent `{"t":"room","you","peers","ttl"}`
-  (`you`: this connection's id; `peers`: `[{id, name}]`, names encrypted), then each clip, oldest first,
-  then `{"t":"synced"}`.
+- `GET /rooms/<id>/ws` is the WebSocket. On connecting the page is sent
+  `{"t":"room","you","peers","ttl","bytes","maxBytes"}` (`you`: this connection's id; `peers`: `[{id, name}]`,
+  names encrypted; `bytes`: what the room's clips take, the figure `MAX_ROOM_BYTES` limits, out of
+  `maxBytes`), then each clip, oldest first, then `{"t":"synced"}`.
 - **Binary messages**, both ways, are a 4-byte big-endian length, that many bytes of JSON, then a body.
 - A page sends:
   - a clip, as a binary message: `{"t":"clip","nonce","meta","inline"}` then its encrypted body.
@@ -49,7 +50,9 @@ consistent and has no sockets; polling a database wouldn't be instant.)
   - `{"t":"delete","id"}` and `{"t":"clear"}`.
 - Every device, the sender included, then gets each clip as a binary message
   `{"t":"clip","clip":{id, meta, inline, size, by, from, at, nonce}}` plus the body when it's inline;
-  or `{"t":"deleted","ids"}`, `{"t":"cleared"}`, `{"t":"peers","peers"}`. `nonce` is the sender's own id
+  or `{"t":"deleted","ids"}`, `{"t":"cleared"}`, `{"t":"peers","peers"}`, and after every change
+  `{"t":"usage","bytes"}` (how full the room is now). Pins and secrets are flags inside a clip's
+  encrypted meta, set with an edit: the server can't tell them apart from any other edit. `nonce` is the sender's own id
   for a clip: one sent again with the same nonce (after a dropped connection) isn't added twice.
 - A message that can't be taken (empty, too big, over the rate) is answered
   `{"t":"error","message","nonce?"}`; malformed ones are too, and the socket stays open.

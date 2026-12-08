@@ -7,13 +7,15 @@
 <!-- One line, used for search results, link previews (og:description) and the card on app.kevinlhc.com. -->
 <meta name="description" content="A clipboard shared across your devices: paste on one and it appears on the others, end-to-end encrypted.">
 <!-- Only this page's own files, inline images, and the room server. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src https://clipboard-api.kevinlhc.com wss://clipboard-api.kevinlhc.com http://localhost:8788 ws://localhost:8788 http://127.0.0.1:8788 ws://127.0.0.1:8788; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src https://clipboard-api.kevinlhc.com wss://clipboard-api.kevinlhc.com http://localhost:8788 ws://localhost:8788 http://127.0.0.1:8788 ws://127.0.0.1:8788; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <!-- ?v=2: the icon changed; a new address makes browsers fetch it again
      instead of showing the one they kept. -->
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png?v=2" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+<!-- Installable (home screen, dock), and on Android a place to share to (sw.js). -->
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#f2f5f9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1318" media="(prefers-color-scheme: dark)">
 <!-- Light or dark before the first paint, so the page never flashes the wrong one:
@@ -175,11 +177,11 @@
   .link.warn { color: var(--warn); }
   .link.quiet { color: var(--muted); font-weight: 500; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  input[type=text], textarea {
+  input[type=text], input[type=search], textarea {
     width: 100%; border: 1px solid var(--border); background: var(--bg); border-radius: var(--r-md);
     padding: 0 12px; height: var(--h-md); outline: none; transition: border-color .15s, box-shadow .15s;
   }
-  input[type=text]:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  input[type=text]:focus, input[type=search]:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   kbd { font: 600 .78em var(--sans); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; background: var(--card); color: var(--muted); white-space: nowrap; }
 
@@ -241,8 +243,11 @@
   @media (hover: hover) { .sealed:hover { background: var(--bg); color: var(--text); } }
   .sealed svg.i { width: 14px; height: 14px; color: var(--hit); }
   /* How much the room holds, beside the lock; amber as it nears the limit. */
-  .usage { margin-left: auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .usage { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .usage .ubar { width: 44px; height: 5px; border-radius: var(--r-pill); background: var(--border); overflow: hidden; flex: none; }
+  .usage .ufill { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--accent); transition: width .3s; }
   .usage.near { color: var(--wait); }
+  .usage.near .ufill { background: var(--wait); }
   .usage:not([hidden]) + .sealed { margin-left: 0; }
   /* A picture's size, on its corner in the grid (the list has it underneath). */
   .clip .psize { display: none; }
@@ -269,9 +274,19 @@
   .fchip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
   .fchip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--who, var(--faint)); }
   .fchip .n { color: var(--faint); font-weight: 500; }
+  .fchip.kindchip { --who: var(--accent); }
+  .fchip.kindchip svg.i { width: 14px; height: 14px; color: var(--muted); }
+  .filters .gap { flex: none; width: 1px; align-self: stretch; margin: 4px 2px; background: var(--border); }
+  .search { margin: -4px 0 10px; }
+  .search input { height: var(--h-sm); background: var(--card); }
+  .nomatch { margin: 4px 2px; font-size: var(--fs-sm); color: var(--muted); }
+  #searchBtn[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
   .fchip[aria-pressed=true] { border-color: var(--who, var(--accent)); background: color-mix(in srgb, var(--who, var(--accent)) 14%, var(--card)); }
 
-  .invite { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft); }
+  .invite { display: flex; align-items: center; gap: 16px; margin-top: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft); }
+  .invite .qr { flex: none; margin: 0; text-align: center; font-size: var(--fs-xs); color: var(--muted); }
+  .invite .qr svg { display: block; width: 132px; height: 132px; margin-bottom: 4px; border-radius: var(--r-sm); }
+  @media (max-width: 600px) { .invite .qr { display: none; } } /* a phone: it's the one that would scan */
   .invite p { margin: 0 0 10px; font-size: var(--fs-sm); }
   .invite .url { display: flex; gap: 8px; }
   .invite .url input { height: var(--h-sm); font-family: var(--mono); font-size: var(--fs-sm); background: var(--card); }
@@ -281,16 +296,25 @@
   .composer .bar { display: flex; align-items: center; gap: 4px; margin-top: 10px; }
   .composer .bar .icon { width: auto; padding: 0 10px; gap: 6px; font-size: var(--fs-sm); font-weight: 600; }
   .composer .bar .hint { margin-right: 8px; font-size: var(--fs-xs); color: var(--faint); }
+  .composer .bar .icon[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+  .composer textarea.secret { -webkit-text-security: disc; text-security: disc; }
   /* The narrowest phones: the top bar's buttons closer together, and the
      name beside the icon smaller, so the theme switch stays on screen. */
   @media (max-width: 360px) { .top { gap: 4px; } .brand { gap: 7px; font-size: var(--fs-md); } .brand img { width: 26px; height: 26px; } .top .pill { padding: 0 9px; } }
   @media (max-width: 360px) { .composer .bar .icon { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
+  /* A phone: Secret is its icon alone (lit while it's on), so Send fits. */
+  @media (max-width: 480px) { .composer .bar #secretBtn { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
+  /* A phone: how full the room is, without "of 500 MB" (the bar shows it),
+     so it fits beside the lock. */
+  @media (max-width: 440px) { .usage .of { display: none; } }
   .tip { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--faint); }
 
   .listhead { display: flex; align-items: center; gap: 14px; font-size: var(--fs-sm); margin: 22px 2px 10px; min-height: 28px; }
   .listhead h2 { margin: 0; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .listhead .count { color: var(--faint); font-weight: 600; margin-left: 4px; }
-  @media (max-width: 360px) { .listhead { gap: 6px; } #clearBtn { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
+  /* A phone: Clear all is its icon alone, so the header stays on one line. */
+  @media (max-width: 440px) { #clearBtn { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
+  @media (max-width: 360px) { .listhead { gap: 6px; } }
   .listhead #exportBtn.busy { width: auto; gap: 6px; padding: 0 10px; font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 
   .clips { display: flex; flex-direction: column; gap: 10px; }
@@ -405,6 +429,7 @@
   dialog .row { justify-content: flex-end; }
   dialog.help { width: 100%; }
   dialog.help h2 { font-size: var(--fs-lg); letter-spacing: -.01em; margin: 0 0 16px; }
+  .sharerooms { margin: -6px 0 16px; }
   .more-help { margin: -8px 0 18px; font-size: var(--fs-sm); }
   /* Editing on the card: its fields in place of what they change. */
   .clip .editor { display: grid; gap: 8px; margin: 2px 4px 0 0; }
@@ -438,6 +463,17 @@
   /* In the grid an armed Delete takes the whole foot, so it can't be missed. */
   .grid .clip .acts:has(.armed) > :not(.armed) { display: none; }
   .clips.grid .clip .acts .icon.del.armed { flex: 1; }
+  /* Pinned: a pin before the title (tap to unpin), and a quiet accent edge. */
+  .clip.pinned { box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .clip .meta .pinmark { width: 24px; height: 24px; margin: -3px 0 -3px -4px; color: var(--accent); }
+  .clip .meta .pinmark svg.i { width: 15px; height: 15px; }
+  /* A secret: dots until Reveal. */
+  .clip .body.secret:not(.revealed) > :not(.mask):not(.reveal), .clip .body.secret.revealed > .mask { display: none; }
+  .clip .txt.mask { font: 600 var(--fs-md)/1.4 var(--mono); letter-spacing: .2em; color: var(--muted); }
+  .clip .reveal { margin-top: 6px; font-size: var(--fs-sm); }
+  .clip .editor .flags { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-sm); }
+  .clip .editor .check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+  .clip .editor .check input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
   .clip .file.expired { color: var(--muted); }
   .clip .file.expired svg.i { color: var(--faint); }
   .clip .file.expired b { text-decoration: line-through; text-decoration-color: var(--faint); }
@@ -459,9 +495,21 @@
   .steps { list-style: none; margin: 0 0 22px; padding: 0; display: grid; gap: 12px; }
   .steps li { display: flex; gap: 12px; align-items: flex-start; font-size: var(--fs-sm); }
   .steps .n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: var(--fs-xs); display: flex; align-items: center; justify-content: center; margin-top: -2px; }
-  dialog.viewer { padding: 0; background: transparent; box-shadow: none; max-width: 96vw; max-height: 96vh; overflow: visible; }
-  dialog.viewer::backdrop { background: rgba(0,0,0,.85); }
-  dialog.viewer img { display: block; max-width: 96vw; max-height: 90vh; border-radius: var(--r-md); cursor: zoom-out; }
+  /* The picture viewer: the picture, arrows either side to step through the
+     room's pictures (or a swipe), and under it a bar of what to do with it. */
+  dialog.viewer { padding: 0; background: transparent; box-shadow: none; max-width: 100vw; max-height: 100vh; overflow: visible; color: #fff; }
+  dialog.viewer::backdrop { background: rgba(0,0,0,.88); }
+  .vstage { position: relative; display: flex; align-items: center; justify-content: center; touch-action: pan-y pinch-zoom; }
+  dialog.viewer img { display: block; max-width: 96vw; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); border-radius: var(--r-md); cursor: zoom-out; user-select: none; -webkit-user-select: none; }
+  .vnav { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--scrim); color: #fff; cursor: pointer; }
+  .vnav.prev { left: 8px; } .vnav.next { right: 8px; }
+  .vnav:disabled { opacity: 0; pointer-events: none; }
+  @media (hover: hover) { .vnav:not(:disabled):hover { background: rgb(0 0 0 / .75); } }
+  .vbar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 12px auto 0; width: max-content; max-width: 96vw; padding: 6px; border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: var(--shadow-pop); }
+  .vbar .vcount { padding: 0 8px; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .vbar .done { color: var(--hit); border-color: var(--hit); }
+  .vbar a.ghost { color: var(--text); }
+  @media (max-width: 420px) { .vbar .ghost { padding: 0 10px; } }
 
   @media (max-width: 520px) {
     main { padding-left: 12px; padding-right: 12px; }
@@ -521,7 +569,7 @@
         <div class="who">
           <input type="text" class="chipinput" id="deviceNameInput" hidden maxlength="30" autocomplete="off" spellcheck="false" aria-label="This device's name (everyone in the room sees it)">
           <div class="devices" id="devices"></div>
-          <span class="usage" id="usage" hidden></span>
+          <span class="usage" id="usage" hidden><span class="ubar" aria-hidden="true"><span class="ufill" id="usageFill"></span></span><span id="usageText"></span><span class="of" id="usageOf"></span></span>
           <button class="sealed" id="sealed" type="button" title="How your clips are kept private"></button>
         </div>
         <button class="ghost small" id="inviteBtn" type="button"></button>
@@ -533,11 +581,15 @@
         <button class="btn small" id="nameChange" type="button">Rename</button>
       </div>
       <div class="invite" id="invite" hidden>
-        <p id="inviteText"></p>
-        <div class="url">
-          <input type="text" id="inviteUrl" readonly aria-label="Room link">
-          <button class="btn small" id="copyLink" type="button">Copy link</button>
+        <div class="grow">
+          <p id="inviteText"></p>
+          <div class="url">
+            <input type="text" id="inviteUrl" readonly aria-label="Room link">
+            <button class="btn small" id="copyLink" type="button">Copy link</button>
+          </div>
         </div>
+        <!-- On a computer: the link as a QR code, for a phone's camera. -->
+        <figure class="qr" id="inviteQr"><div id="qrBox"></div><figcaption>Or scan with a phone</figcaption></figure>
       </div>
     </div>
 
@@ -548,6 +600,7 @@
         <button class="icon" id="pasteBtn" type="button" title="Send what's on your clipboard" hidden></button>
         <label class="icon" for="fileInput" id="attachBtn" title="Send a photo or file (up to 20 MB)"></label>
         <input type="file" id="fileInput" class="file-input" multiple>
+        <button class="icon" id="secretBtn" type="button" aria-pressed="false" title="Send the next text as a secret: hidden on screen until someone taps Reveal"></button>
         <span class="grow"></span>
         <span class="hint" id="sendHint"></span>
         <button class="btn" id="sendBtn" type="button" disabled></button>
@@ -558,16 +611,22 @@
     <div class="listhead" id="listHead">
       <h2>Clips<span class="count" id="clipCount"></span></h2>
       <span class="grow"></span>
+      <button class="icon" id="searchBtn" type="button" aria-pressed="false" title="Search the clips (/)" aria-label="Search the clips"></button>
       <button class="icon" id="exportBtn" type="button" title="Export every clip (decrypted) to this device" aria-label="Export every clip"></button>
       <button class="icon" id="sortBtn" type="button"></button>
       <button class="icon" id="viewBtn" type="button"></button>
       <button class="danger small" id="clearBtn" type="button" title="Delete every clip, for everyone in the room"></button>
     </div>
-    <!-- Who sent what: one chip each, in their colour (when there's more than one). -->
+    <div class="search" id="searchRow" hidden>
+      <input type="search" id="searchInput" autocomplete="off" spellcheck="false" maxlength="200" placeholder="Search titles, text, file names, senders" aria-label="Search the clips" enterkeyhint="search">
+    </div>
+    <!-- What kind (text, pictures, files) and who sent what: one chip each,
+         when there's more than one of either. -->
     <div class="filters" id="filters" hidden>
-      <div class="senders" id="senders" role="group" aria-label="Show clips from"></div>
+      <div class="senders" id="senders" role="group" aria-label="Show only some clips"></div>
     </div>
     <div class="clips" id="clips"></div>
+    <p class="nomatch" id="noMatch" hidden></p>
     <div class="empty" id="empty" hidden></div>
 
     <footer class="note">
@@ -598,6 +657,13 @@
   <p class="more-help"><button class="link" id="helpSecurity" type="button">How your clips are kept private</button></p>
   <div class="row"><button class="btn" id="helpOk" type="button">Got it</button></div>
 </dialog>
+<!-- Shared from another app (Android, installed): which room it goes to. -->
+<dialog id="sharePick" class="help" aria-labelledby="shareTitle">
+  <h2 id="shareTitle">Send to which room?</h2>
+  <p class="muted" id="shareWhat"></p>
+  <ul class="recent sharerooms" id="shareRooms"></ul>
+  <div class="row"><button class="ghost" id="shareCancel" type="button">Cancel</button><button class="btn" id="shareNew" type="button">New room</button></div>
+</dialog>
 <!-- Security: what's encrypted, how, what the server sees, and the limits. -->
 <dialog id="security" class="help security" aria-labelledby="securityTitle">
   <h2 id="securityTitle">How your clips are kept private</h2>
@@ -625,13 +691,15 @@
     <li><b>Can see:</b> a room's id, devices' IP addresses, when things are sent, how big they are, and how many devices are in a room.</li>
     <li><b>Can't see:</b> the code, the key, what you send, file names, or device names. It stores and passes on only scrambled data.</li>
     <li><b>The site's owner</b> sees no more than the server does: never a room's code or what's in it.</li>
-    <li>The page loads nothing from other sites and has no analytics or tracking.</li>
+    <li>The page loads nothing from other sites and has no analytics or tracking. Its QR code is drawn in your browser, so no QR service sees the link.</li>
   </ul>
 
   <h3>What it can't protect against</h3>
   <ul>
     <li><b>Anyone with the code or link</b> can read, change and delete everything in the room. Share it only with people you trust.</li>
     <li><b>Your devices:</b> a device that opened a room keeps its code (in "Your rooms", the browser's history and the link). Use Forget to take it off the list.</li>
+    <li><b>Secret clips</b> are hidden only on screen, so a password isn't on show. They're encrypted like every other clip, no more, and anyone in the room can tap Reveal.</li>
+    <li><b>Installed on Android,</b> Clipboard can take what you share to it from other apps. A small service worker keeps it on your device only until you pick a room, then deletes it. It never keeps the page itself, so the page always loads fresh.</li>
     <li><b>Holding back:</b> the server can't change a clip, but it could leave one out, or keep sending one that was deleted.</li>
     <li><b>The page itself:</b> the encryption is only as trustworthy as this page's code, which is open to read on <a href="https://github.com/kevincgith/clipboard" target="_blank" rel="noopener noreferrer">GitHub</a>.</li>
     <li><b>Guessing:</b> someone holding a room's id and its stored data could try every possible code. There are about 95 trillion, and each guess is made deliberately slow, so this takes an enormous amount of computing (centuries for one high-end graphics card), but it isn't impossible for a determined, well-funded attacker.</li>
@@ -646,7 +714,20 @@
   </ul>
   <div class="row"><button class="btn" id="securityOk" type="button">Got it</button></div>
 </dialog>
-<dialog id="viewer" class="viewer" aria-label="Image"><img id="viewerImg" alt=""></dialog>
+<dialog id="viewer" class="viewer" aria-label="Picture">
+  <div class="vstage" id="viewerStage">
+    <img id="viewerImg" alt="">
+    <button class="vnav prev" id="viewerPrev" type="button" aria-label="Previous picture" title="Previous picture"></button>
+    <button class="vnav next" id="viewerNext" type="button" aria-label="Next picture" title="Next picture"></button>
+  </div>
+  <div class="vbar">
+    <span class="vcount" id="viewerCount"></span>
+    <button class="ghost small" id="viewerCopy" type="button"></button>
+    <a class="ghost small" id="viewerSave"></a>
+    <button class="ghost small" id="viewerFull" type="button"></button>
+    <button class="ghost small" id="viewerClose" type="button"></button>
+  </div>
+</dialog>
 
 <script>
 (() => {
@@ -698,6 +779,11 @@
     export: '<path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/><path d="M12 15V4M8 8l4-4 4 4"/>',
     open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     back: '<path d="M15 5l-7 7 7 7"/>',
+    next: '<path d="M9 5l7 7-7 7"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    pin: '<path d="M9 3.5h6l-1 5.5 3.5 3.5v2h-11v-2L10 9z"/><path d="M12 14.5V21"/>',
+    secret: '<path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.6 6.6C4 8.3 2.5 12 2.5 12S6 19 12 19a9.4 9.4 0 0 0 4.4-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     tablet: '<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
@@ -907,9 +993,14 @@
     if (4 + len > buf.byteLength) return null;
     try { return { head: JSON.parse(td.decode(new Uint8Array(buf, 4, len))), body: new Uint8Array(buf, 4 + len) }; } catch { return null; }
   }
-  // No path separators or control characters, and no text-direction marks
-  // (which can make "…gpj.exe" read as "…exe.jpg").
-  const cleanFileName = s => String(s || "").replace(/[\u0000-\u001f\u007f/\\]/g, " ").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, 200) || "file";
+  // What no name, title or file name may hold. Control characters (C0, DEL
+  // and C1) become spaces; text-direction marks and overrides (which can
+  // make "…gpj.exe" read as "…exe.jpg", or a device's name read backwards)
+  // go. One set, for every name shown.
+  const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/g, MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+  const tidy = s => String(s || "").replace(CONTROLS, " ").replace(MARKS, "").replace(/\s+/g, " ").trim();
+  // No path separators either.
+  const cleanFileName = s => tidy(String(s || "").replace(/[/\\]/g, " ")).slice(0, 200) || "file";
   // A clip as the server sent it, opened: text, a picture or a file.
   // `bound`: sealed the current way, its details and contents each tied to
   // its nonce, and who sent it (name and device id) inside its details, so
@@ -930,7 +1021,10 @@
     // means to); `sealed`, `stored`: as the server has it, to tell an edit
     // from the same clip sent again.
     const base = { id: c.id, by: sender.name, dev: sender.dev, bound, from: c.from, at: c.at, nonce: c.nonce, m: meta, sealed: c.meta, stored: c.size,
-      title: cleanTitle(meta.title), edited: Number.isSafeInteger(meta.edited) ? meta.edited : 0 };
+      title: cleanTitle(meta.title), edited: Number.isSafeInteger(meta.edited) ? meta.edited : 0,
+      // Pinned: kept at the top, for everyone. Secret (text only): hidden
+      // on screen until someone taps Reveal.
+      pinned: meta.pin === true, secret: meta.secret === true && meta.k === "text" };
     if (meta.k === "text" && c.inline) return { ...base, kind: "text", text: td.decode(await unseal(r, body, bodyAd)) };
     if (meta.k === "image" && c.inline && IMAGE_TYPES.includes(meta.mime)) {
       const bytes = await unseal(r, body, bodyAd), blob = new Blob([bytes], { type: meta.mime });
@@ -947,7 +1041,7 @@
   }
   const forgetUrl = c => { if (c?.url) URL.revokeObjectURL(c.url); };
   // A clip's title: one line, no control characters or text-direction marks.
-  const cleanTitle = s => typeof s === "string" ? s.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_CHARS) : "";
+  const cleanTitle = s => typeof s === "string" ? tidy(s).slice(0, MAX_TITLE_CHARS) : "";
   // A room's link: its code, and its name (if it has one) so the link says
   // which room it is. Both stay in the part after "#", which browsers never
   // send to any server. (Opening it, the name shown is the one the room
@@ -976,7 +1070,7 @@
     if (/Linux/.test(ua)) return "Linux PC";
     return "Browser";
   }
-  const cleanName = s => String(s || "").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 30);
+  const cleanName = s => tidy(String(s || "").replace(/[<>]/g, " ")).slice(0, 30);
   const myName = () => cleanName(store.get(NAME_KEY, "")) || guessName();
   // This device's own random id, kept on it: never shown, and only ever sent
   // sealed with its name.
@@ -1125,7 +1219,7 @@
     const mine = store.get(MINE_KEY + code, []), as = store.get(AS_KEY + code, null);
     const r = room = { code, title: recentRooms().find(x => x.code === code)?.name || "", key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
       mine: new Set(Array.isArray(mine) ? mine : []), as: as && typeof as.base === "string" && typeof as.name === "string" ? { base: as.base, name: cleanName(as.name) } : null, peers: [], clips: new Map(), syncing: null, outbox: new Map(), queued: new Set(), jobs: 0, sentFiles: new Map(),
-      inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0 };
+      inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0, bytes: null };
     rememberRoom(code);
     clipEls.clear();
     clipsEl.replaceChildren();
@@ -1140,6 +1234,7 @@
       r.key = k.key;
       r.id = k.id;
       connect();
+      deliverShare();
     }, () => { toast("This browser can't open encrypted rooms."); });
   }
   function closeRoom() {
@@ -1229,6 +1324,7 @@
         store.set(MINE_KEY + r.code, [...r.mine].slice(-40)); // so this device's clips still say "You" next visit
         r.peers = await openNames(r, msg.peers);
         r.syncing = new Set(r.clips.keys());
+        r.bytes = Number.isSafeInteger(msg.bytes) && msg.bytes >= 0 ? msg.bytes : null;
         await setRoomName(r, msg.title);
         break;
       case "title":
@@ -1269,6 +1365,9 @@
       case "cleared":
         for (const c of r.clips.values()) forgetUrl(c);
         r.clips.clear();
+        break;
+      case "usage": // how full the room is, as the server counts it
+        if (Number.isSafeInteger(msg.bytes) && msg.bytes >= 0) r.bytes = msg.bytes;
         break;
       case "peers":
         r.peers = await openNames(r, msg.peers);
@@ -1442,14 +1541,32 @@
     if (t) { item.meta.title = t; item.preview.title = t; }
     return item;
   };
+  // A text clip: its nonce, false if it wasn't sent, or "long" for text
+  // over MAX_TEXT_BYTES (see sendLongText).
   function sendText(text, title = "") {
     if (!room || !unlocked()) return false;
     if (!text.trim()) { toast("There's nothing to send."); return false; }
-    if (utf8Bytes(text) > MAX_TEXT_BYTES) { toast(`That's ${fmtBytes(utf8Bytes(text))}: text can be up to 256 KB.`); return false; }
-    const n = nonce();
+    if (utf8Bytes(text) > MAX_TEXT_BYTES) return "long";
+    const n = nonce(), secret = secretNext;
     room.queued.add(n); // waiting its turn to go
-    enqueue(async () => [titled({ nonce: n, meta: { k: "text" }, bytes: te.encode(text), inline: true, preview: { kind: "text", text } }, title)]);
+    enqueue(async () => [titled({ nonce: n, meta: { k: "text", ...(secret && { secret: true }) }, bytes: te.encode(text), inline: true, preview: { kind: "text", text, ...(secret && { secret: true }) } }, title)]);
+    if (secret) setSecretNext(false);
     return n;
+  }
+  // Text too long for a text clip (over 256 KB: a log, a data dump): asked
+  // first, then sent as a .txt file, named from its title or its first
+  // words, which the others download. Resolves true if it went.
+  async function sendLongText(text, title = "") {
+    const size = utf8Bytes(text);
+    if (size > MAX_FILE_BYTES) { toast(`That's ${fmtBytes(size)} of text: too much to send, even as a file (up to 20 MB).`); return false; }
+    const r = room;
+    if (!(await ask(`That's ${fmtBytes(size)} of text, more than a text clip can hold (256 KB). Send it as a text file instead?` + (secretNext ? " (A file can't be kept secret: it will show like any other.)" : ""), "Send as file"))) return false;
+    if (room !== r || !r) return false;
+    const t = cleanTitle(title);
+    const stem = cleanFileName(t || text.trim().split("\n")[0].slice(0, 40)).replace(/\.+$/, "") || "Text";
+    sendFile(new File([text], stem + ".txt", { type: "text/plain" }), t);
+    toast(r.status === "live" ? "Sent as a text file" : "It will send as a text file when the room is connected again.");
+    return true;
   }
   const readFile = async f => { try { return await blobBytes(f); } catch { throw new Error("That file couldn't be read."); } };
   // A file or picture sent again while the first is still in the room (or
@@ -1611,11 +1728,12 @@
   // Text pasted onto the page (or with Paste) goes at once; the same text
   // pasted again while the first is still in the room is skipped (as with
   // files). Typed text and Send are never skipped.
-  function pasteText(text) {
+  async function pasteText(text) {
     const r = room, last = r?.lastPasted;
     if (!r) return;
     if (last && last.text === text && stillThere(r, last.nonce)) return toast("That's already in the room.");
-    const n = sendText(text, titleEl.value);
+    const title = titleEl.value, n = sendText(text, title);
+    if (n === "long") { if (await sendLongText(text, title) && titleEl.value === title) titleEl.value = ""; return; }
     if (n) { titleEl.value = ""; r.lastPasted = { text, nonce: n }; sentToast(); }
   }
   // The text box grows with what's in it (up to its max-height).
@@ -1625,8 +1743,12 @@
     $("sendBtn").disabled = !textEl.value.trim();
   }
   textEl.addEventListener("input", sizeText);
-  $("sendBtn").onclick = () => {
-    if (sendText(textEl.value, titleEl.value)) { textEl.value = ""; titleEl.value = ""; sizeText(); if (hasKeyboard) textEl.focus(); }
+  $("sendBtn").onclick = async () => {
+    const text = textEl.value, title = titleEl.value;
+    let sent = sendText(text, title);
+    if (sent === "long") sent = await sendLongText(text, title);
+    // (Only what was sent is cleared: not anything typed while it asked.)
+    if (sent && textEl.value === text) { textEl.value = ""; if (titleEl.value === title) titleEl.value = ""; sizeText(); if (hasKeyboard) textEl.focus(); }
   };
   textEl.addEventListener("keydown", e => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("sendBtn").click(); }
@@ -1641,6 +1763,21 @@
     e.preventDefault();
     if (e.metaKey || e.ctrlKey) $("sendBtn").click(); else textEl.focus();
   });
+  // Secret: the next text sent from here (typed or pasted) is hidden on
+  // screen, in the room, until someone taps Reveal. The box hides what's
+  // typed in it meanwhile too.
+  let secretNext = false;
+  function setSecretNext(on) {
+    secretNext = on;
+    const b = $("secretBtn");
+    b.setAttribute("aria-pressed", String(on));
+    iconLabel(b, "secret", on ? "Secret on" : "Secret");
+    textEl.classList.toggle("secret", on);
+    textEl.placeholder = on ? "Type or paste a secret (hidden until revealed)" : "Type or paste here";
+  }
+  $("secretBtn").onclick = () => { setSecretNext(!secretNext); if (hasKeyboard) textEl.focus(); };
+  setSecretNext(false);
+  addEventListener("roomclosed", () => setSecretNext(false));
   $("fileInput").onchange = e => {
     const files = [...e.target.files];
     e.target.value = "";
@@ -1751,9 +1888,19 @@
     const r = room;
     if (!r?.key || exporting) return;
     const all = [...r.clips.values()].sort((a, b) => a.id - b.id);
-    const texts = all.filter(c => c.kind === "text"), pics = all.filter(c => c.kind === "image");
+    let texts = all.filter(c => c.kind === "text");
+    const pics = all.filter(c => c.kind === "image");
     const files = all.filter(c => c.kind === "file" && !c.original);
     if (!all.length) return toast("There's nothing to export.");
+    // Secrets: only with a yes, since what's exported is saved unhidden.
+    const secrets = texts.filter(c => c.secret).length;
+    if (secrets) {
+      const one = secrets === 1;
+      const how = await ask(`${one ? "1 clip here is" : `${secrets} clips here are`} marked secret. Include ${one ? "it" : "them"} in the export? Anything exported is saved on this device as plain text, not hidden.`, "Include", false, "Leave out");
+      if (!how || room !== r) return;
+      if (how === "alt") texts = texts.filter(c => !c.secret);
+      if (!texts.length && !pics.length && !files.length) return toast("There's nothing else to export.");
+    }
     const base = cleanFileName(`${r.title || fmtCode(r.code)} ${dayStamp(new Date())}`);
     const names = new Set(), unique = name => { // safe on any computer, and "name (2).ext" for a name already used
       const n = name.replace(/[\\/:*?"<>|]/g, "-").replace(/^[\s.]+|[\s.]+$/g, "") || "clip";
@@ -1821,7 +1968,7 @@
   // sent it and when.
   function textExport(r, texts, missing) {
     const line = "-".repeat(40), out = [`${r.title || "Clipboard room"} (${fmtCode(r.code)})`, `Exported ${fullTime(Date.now())}: ${texts.length} text clip${texts.length === 1 ? "" : "s"}, oldest first.`, ""];
-    for (const c of texts) out.push(line, [c.title, isMine(r, c) ? `${c.by} (this device)` : c.by, fullTime(c.at)].filter(Boolean).join(" · "), line, c.text, "");
+    for (const c of texts) out.push(line, [c.title, c.secret && "secret", isMine(r, c) ? `${c.by} (this device)` : c.by, fullTime(c.at)].filter(Boolean).join(" · "), line, c.text, "");
     if (missing.length) out.push(line, "Not included:", ...missing.map(m => "- " + m), "");
     return out.join("\n");
   }
@@ -1907,6 +2054,159 @@
     document.title = (n ? `(${n}) ` : "") + (room ? `${room.title || fmtCode(room.code)} - Clipboard` : "Clipboard");
   }
 
+  // ---------- QR code ----------
+  // A room link as a QR code, made here (no other site sees the link, and
+  // with it the room's key). Byte mode, error correction level M, versions
+  // 1-10 (up to 213 bytes: a link with its code fits in version 4). After
+  // the QR code standard (ISO/IEC 18004), as in Project Nayuki's generator.
+  // Returns the modules, true for dark, or null if the text is too long.
+  function qrModules(text) {
+    const data = te.encode(text);
+    const ECC = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BLOCKS = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5]; // per version, level M
+    const rawModules = v => { let n = (16 * v + 128) * v + 64; if (v >= 2) { const a = Math.floor(v / 7) + 2; n -= (25 * a - 10) * a - 55; if (v >= 7) n -= 36; } return n; };
+    const dataCodewords = v => Math.floor(rawModules(v) / 8) - ECC[v - 1] * BLOCKS[v - 1];
+    let ver = 1;
+    while (ver <= 10 && 4 + (ver < 10 ? 8 : 16) + 8 * data.length > dataCodewords(ver) * 8) ver++;
+    if (ver > 10) return null;
+    // The data: mode (byte), length, bytes, terminator, then padding.
+    const bits = [];
+    const put = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4);
+    put(data.length, ver < 10 ? 8 : 16);
+    for (const b of data) put(b, 8);
+    const cap = dataCodewords(ver) * 8;
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - (bits.length % 8)) % 8);
+    for (let pad = 0xec; bits.length < cap; pad ^= 0xec ^ 0x11) put(pad, 8);
+    const words = [];
+    for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+    // Reed-Solomon error correction, per block, then interleaved.
+    const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11d); z ^= ((y >>> i) & 1) * x; } return z; };
+    const eccLen = ECC[ver - 1], nBlocks = BLOCKS[ver - 1];
+    const div = new Array(eccLen).fill(0);
+    div[eccLen - 1] = 1;
+    for (let i = 0, root = 1; i < eccLen; i++, root = mul(root, 2))
+      for (let j = 0; j < eccLen; j++) { div[j] = mul(div[j], root); if (j + 1 < eccLen) div[j] ^= div[j + 1]; }
+    const remainder = dat => {
+      const r = new Array(eccLen).fill(0);
+      for (const b of dat) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); }
+      return r;
+    };
+    const raw = Math.floor(rawModules(ver) / 8), nShort = nBlocks - (raw % nBlocks), shortLen = Math.floor(raw / nBlocks);
+    const blocks = [];
+    for (let i = 0, k = 0; i < nBlocks; i++) {
+      const dat = words.slice(k, k + shortLen - eccLen + (i < nShort ? 0 : 1));
+      k += dat.length;
+      const ecc = remainder(dat);
+      if (i < nShort) dat.push(0);
+      blocks.push(dat.concat(ecc));
+    }
+    const all = [];
+    for (let i = 0; i < blocks[0].length; i++)
+      for (let j = 0; j < nBlocks; j++) if (i !== shortLen - eccLen || j >= nShort) all.push(blocks[j][i]);
+    // The grid: finder, timing and alignment patterns, format and version.
+    const size = ver * 4 + 17;
+    const dark = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fixed = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, on) => { dark[y][x] = on; fixed[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]])
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    if (ver > 1) {
+      const n = Math.floor(ver / 7) + 2, step = Math.ceil((ver * 4 + 4) / (n * 2 - 2)) * 2, pos = [6];
+      for (let p = size - 7; pos.length < n; p -= step) pos.splice(1, 0, p);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }
+    const bit = (v, i) => ((v >>> i) & 1) === 1;
+    const format = mask => {
+      const d = mask; // level M's two bits are 00
+      let r = d;
+      for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const b = ((d << 10) | r) ^ 0x5412;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(b, i));
+      set(8, 7, bit(b, 6)); set(8, 8, bit(b, 7)); set(7, 8, bit(b, 8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(b, i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(b, i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(b, i));
+      set(8, size - 8, true);
+    };
+    format(0); // (reserves its places)
+    if (ver >= 7) {
+      let r = ver;
+      for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+      const b = (ver << 12) | r;
+      for (let i = 0; i < 18; i++) { const a = size - 11 + (i % 3), c = Math.floor(i / 3); set(a, c, bit(b, i)); set(c, a, bit(b, i)); }
+    }
+    // The data, in two-column strips zigzagging up and down from the right.
+    for (let right = size - 1, i = 0; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
+        const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - v : v;
+        if (!fixed[y][x] && i < all.length * 8) { dark[y][x] = bit(all[i >>> 3], 7 - (i & 7)); i++; }
+      }
+    }
+    // Of the eight masks, the one that leaves the fewest look-alikes of the
+    // finder patterns, long runs and blocks, and the evenest mix.
+    const MASKS = [(x, y) => (x + y) % 2, (x, y) => y % 2, x => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2,
+      (x, y) => ((x * y) % 2) + ((x * y) % 3), (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2];
+    const flip = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fixed[y][x] && MASKS[m](x, y) === 0) dark[y][x] = !dark[y][x]; };
+    const at = (x, y, across) => (across ? dark[y][x] : dark[x][y]);
+    const FINDER = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
+    const penalty = () => {
+      let p = 0, n = 0;
+      for (const across of [true, false]) for (let a = 0; a < size; a++) {
+        let run = 1;
+        for (let b = 1; b <= size; b++) {
+          if (b < size && at(b, a, across) === at(b - 1, a, across)) { run++; continue; }
+          if (run >= 5) p += run - 2;
+          run = 1;
+        }
+        for (let b = 0; b + 11 <= size; b++) {
+          let fwd = true, back = true;
+          for (let k = 0; k < 11; k++) { const d = at(b + k, a, across) ? 1 : 0; fwd &&= d === FINDER[k]; back &&= d === FINDER[10 - k]; }
+          p += (fwd + back) * 40;
+        }
+      }
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        if (dark[y][x]) n++;
+        if (x < size - 1 && y < size - 1 && dark[y][x] === dark[y][x + 1] && dark[y][x] === dark[y + 1][x] && dark[y][x] === dark[y + 1][x + 1]) p += 3;
+      }
+      return p + (Math.ceil(Math.abs(n * 20 - size * size * 10) / (size * size)) - 1) * 10;
+    };
+    let best = 0, least = Infinity;
+    for (let m = 0; m < 8; m++) {
+      flip(m); format(m);
+      const p = penalty();
+      if (p < least) { least = p; best = m; }
+      flip(m);
+    }
+    flip(best); format(best);
+    return dark;
+  }
+  // As an SVG: dark on white (whatever the theme, so cameras read it), with
+  // the four-module quiet border the standard asks for.
+  function qrSvg(text) {
+    const m = qrModules(text);
+    if (!m) return null;
+    const n = m.length, NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg"), bg = document.createElementNS(NS, "rect"), path = document.createElementNS(NS, "path");
+    svg.setAttribute("viewBox", `0 0 ${n + 8} ${n + 8}`);
+    svg.setAttribute("shape-rendering", "crispEdges");
+    bg.setAttribute("width", n + 8); bg.setAttribute("height", n + 8); bg.setAttribute("fill", "#fff");
+    let d = "";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+    path.setAttribute("d", d);
+    path.setAttribute("fill", "#000");
+    svg.append(bg, path);
+    return svg;
+  }
+
   // ---------- drawing ----------
   // One element per clip, kept between renders (so images aren't decoded
   // again on every message); keyed "c<id>", or "p<nonce>" while sending.
@@ -1954,7 +2254,7 @@
     return card;
   }
   function clipCard(c, pending) {
-    const card = el("article", `clip k-${c.kind}` + (pending ? " pending" : ""));
+    const card = el("article", `clip k-${c.kind}` + (pending ? " pending" : "") + (c.pinned && !pending ? " pinned" : "") + (c.secret ? " secret" : ""));
     // The top: its title (or what it is, faintly, until it has one) and
     // under it when; who sent it always at the top right. Every card has
     // the same two lines, so naming a clip doesn't move what's under it.
@@ -1966,7 +2266,7 @@
       const t = el("b", "ctitle", c.title);
       t.title = c.title;
       name.append(t);
-    } else name.append(el("span", "kind", c.kind === "image" ? "Picture" : c.kind === "file" ? "File" : httpUrl(c.text || "") ? "Link" : "Text"));
+    } else name.append(el("span", "kind", c.kind === "image" ? "Picture" : c.kind === "file" ? "File" : c.secret ? "Secret" : httpUrl(c.text || "") ? "Link" : "Text"));
     const sender = el("span", "sender");
     sender.append(icon(deviceIcon(pending ? roomAs(room) : c.by)), el("b", "", who));
     sender.title = mine ? "Sent from this device" : `Sent from ${c.by}`;
@@ -1986,6 +2286,8 @@
     }
     const top = el("span", "mtop"), text = el("span", "mtext");
     top.append(name, sender);
+    // Pinned (for everyone): a pin before its title, and tapping it unpins.
+    if (c.pinned && !pending) top.prepend(iconButton("pin", "Pinned to the top for everyone in the room. Unpin", () => setFlags(c, { pin: false }), "pinmark"));
     text.append(top, time);
     const acts = el("div", "acts");
     meta.append(text, acts);
@@ -2002,7 +2304,7 @@
       img.alt = `Image from ${mine ? "you" : c.by}`;
       if (c.w && c.h) { img.width = c.w; img.height = c.h; }
       pic.append(img);
-      pic.onclick = () => { $("viewerImg").src = img.src; $("viewerImg").alt = img.alt; $("viewer").showModal(); };
+      pic.onclick = () => showPicture(card.clip || c);
       body.append(pic);
       // Its size, in a corner of the picture: in the grid, where the line
       // under it isn't shown. (The full-size photo's, when there is one.)
@@ -2026,6 +2328,24 @@
         txt.append(a);
       } else txt.textContent = c.text;
       body.append(txt);
+      // A secret: dots in its place until Reveal (which hides it again after
+      // 30 seconds). Copy copies it without showing it.
+      if (c.secret) {
+        const mask = el("div", "txt mask", "\u2022".repeat(10)), reveal = el("button", "link reveal", "Reveal");
+        mask.setAttribute("aria-label", "Secret, hidden");
+        reveal.type = "button";
+        let hideTimer = null;
+        const show = on => {
+          body.classList.toggle("revealed", on);
+          reveal.textContent = on ? "Hide" : "Reveal";
+          clearTimeout(hideTimer);
+          if (on) hideTimer = setTimeout(() => show(false), 30000);
+        };
+        reveal.onclick = e => { e.stopPropagation(); show(!body.classList.contains("revealed")); };
+        body.classList.add("secret");
+        body.prepend(mask);
+        body.append(reveal);
+      }
       // In the grid a card shows only the start of the text: tapping it
       // opens the whole clip in place, and again closes it. (Not when the
       // tap was on its link, or ended a selection.)
@@ -2051,7 +2371,7 @@
         body.append(more);
       }
       const n = c.text.length;
-      card.append(el("div", "foot", `${n.toLocaleString("en-US")} character${n === 1 ? "" : "s"}` + (lines > 1 ? ` · ${lines} lines` : "") + (bytes > 10240 ? ` · ${fmtBytes(bytes)}` : "")));
+      card.append(el("div", "foot", c.secret ? "Secret: hidden until someone taps Reveal" : `${n.toLocaleString("en-US")} character${n === 1 ? "" : "s"}` + (lines > 1 ? ` · ${lines} lines` : "") + (bytes > 10240 ? ` · ${fmtBytes(bytes)}` : "")));
     }
 
     if (pending) return card;
@@ -2063,7 +2383,7 @@
       save.setAttribute("aria-label", "Save the image");
       save.append(icon("download"));
       acts.append(save);
-    } else if (c.kind === "text" && httpUrl(c.text)) {
+    } else if (c.kind === "text" && !c.secret && httpUrl(c.text)) {
       const open = el("a", "icon");
       open.href = httpUrl(c.text); open.target = "_blank"; open.rel = "noopener noreferrer";
       open.title = "Open the link";
@@ -2177,6 +2497,19 @@
       area.setAttribute("aria-label", "Text");
       form.append(area);
     }
+    // Pinned (at the top, for everyone) and, for text, secret: saved with
+    // the rest. Changing only these doesn't mark it edited.
+    const flags = el("div", "flags");
+    const check = (label, on) => {
+      const l = el("label", "check"), b = el("input");
+      b.type = "checkbox";
+      b.checked = on;
+      l.append(b, label);
+      flags.append(l);
+      return b;
+    };
+    const pinBox = check("Pin to top", !!c.pinned), secretBox = text ? check("Secret", !!c.secret) : null;
+    form.append(flags);
     const changed = el("p", "changed", "Changed on another device meanwhile. Save keeps what you changed here; Cancel shows theirs.");
     changed.hidden = true;
     form.append(changed);
@@ -2210,37 +2543,40 @@
       const cur = room?.clips.get(c.id) || c;
       const nameValue = name.value === name0 ? (file ? cur.name : cur.title) : name.value;
       const textValue = area ? (area.value === text0 ? cur.text : area.value) : null;
-      const res = await saveEdit(cur, nameValue, textValue);
+      const flagValues = { pin: pinBox.checked === pin0 ? cur.pinned : pinBox.checked, secret: secretBox && secretBox.checked !== secret0 ? secretBox.checked : cur.secret };
+      const res = await saveEdit(cur, nameValue, textValue, flagValues);
       if (res === "same") done();
       else if (res === "sent") { // until the room sends it back and the card is drawn again
         card.classList.add("saving");
-        ok.disabled = no.disabled = name.disabled = true;
-        if (area) area.disabled = true;
+        ok.disabled = no.disabled = name.disabled = pinBox.disabled = true;
+        if (area) area.disabled = secretBox.disabled = true;
         ok.textContent = "Saving...";
         // Not answered (refused, the line dropped, or nothing back in
         // time): the editor comes back as it was, so nothing typed is lost.
         card.answered = whenAnswered(why => {
           if (!form.isConnected || !card.classList.contains("saving")) return;
           card.classList.remove("saving");
-          ok.disabled = no.disabled = name.disabled = false;
-          if (area) area.disabled = false;
+          ok.disabled = no.disabled = name.disabled = pinBox.disabled = false;
+          if (area) area.disabled = secretBox.disabled = false;
           ok.textContent = "Save";
           if (why !== "refused") toast(why === "lost" ? "The connection dropped before that was saved. Try again." : "The room didn't answer, so that wasn't saved. Try again.");
         });
       }
     };
-    const name0 = name.value, text0 = area ? area.value : null;
+    const name0 = name.value, text0 = area ? area.value : null, pin0 = pinBox.checked, secret0 = secretBox ? secretBox.checked : false;
     card.classList.add("editing", "open");
     card.querySelector(".meta").after(form);
     (area || name).focus();
     if (area) area.setSelectionRange(0, 0);
     else name.select();
   }
-  async function saveEdit(c, nameValue, textValue) {
+  // A flag in a clip's details: set (true) or taken out.
+  const setFlag = (meta, k, on) => { if (on) meta[k] = true; else delete meta[k]; };
+  async function saveEdit(c, nameValue, textValue, flags = {}) {
     const r = room;
     if (!r) return;
     const file = c.kind === "file", text = c.kind === "text";
-    const meta = { ...c.m, edited: Date.now() };
+    const meta = { ...c.m };
     if (file) {
       if (!nameValue.trim()) return toast("A file needs a name.");
       let name = cleanFileName(nameValue);
@@ -2258,7 +2594,23 @@
       if (textValue !== c.text) body = te.encode(textValue);
     }
     const same = file ? meta.name === c.name : (meta.title || "") === c.title;
-    if (same && !body) return "same";
+    setFlag(meta, "pin", !!flags.pin);
+    if (text) setFlag(meta, "secret", !!flags.secret);
+    const sameFlags = !!flags.pin === c.pinned && (!text || !!flags.secret === c.secret);
+    if (same && !body && sameFlags) return "same";
+    if (!same || body) meta.edited = Date.now(); // (pinned or made secret: not "edited")
+    return sendEdit(r, c, meta, body);
+  }
+  // Pin or unpin a clip (or any flag) straight from its card.
+  async function setFlags(c, patch) {
+    const r = room;
+    if (!r || !unlocked()) return;
+    const meta = { ...c.m };
+    for (const [k, on] of Object.entries(patch)) setFlag(meta, k, on);
+    return sendEdit(r, c, meta, null);
+  }
+  // A clip's new details (and for text, new contents), sealed and sent.
+  async function sendEdit(r, c, meta, body) {
     if (!isLive(r)) return toast("Not connected. Try again when the room is live.");
     // Sealed the way the clip is: its details and contents must match. A clip
     // from before that gets new contents moves to the current way, its sender
@@ -2467,8 +2819,39 @@
   };
   showSort();
 
+  // Searching the room's clips: on this device only (they're decrypted
+  // here). The search button or "/" opens it; Escape clears and closes it.
+  function openSearch() {
+    if (!room) return;
+    room.searchOpen = true;
+    render();
+    $("searchInput").focus();
+    $("searchInput").select();
+  }
+  function closeSearch() {
+    if (!room) return;
+    room.searchOpen = false;
+    room.query = "";
+    $("searchInput").value = "";
+    render();
+  }
+  $("searchBtn").onclick = () => (room && (room.searchOpen || room.query) ? closeSearch() : openSearch());
+  $("searchInput").addEventListener("input", e => { if (room) { room.query = e.target.value; render(); } });
+  $("searchInput").addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSearch(); $("searchBtn").focus(); }
+    else if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+  });
+  $("searchInput").addEventListener("blur", () => { if (room && !room.query) { room.searchOpen = false; render(); } });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || !room || room.status === "gone" || document.querySelector("dialog[open]")) return;
+    const t = e.target;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return;
+    e.preventDefault();
+    openSearch();
+  });
+
   const STATUS = { live: ["on", "Live"], connecting: ["wait", "Connecting"], reconnecting: ["wait", "Reconnecting"], offline: ["off", "Offline"], gone: ["off", "Room closed"] };
-  let renderTimer = 0;
+  let renderTimer = 0, qrFor = "";
   function renderSoon() {
     if (!renderTimer) renderTimer = setTimeout(render, 250);
   }
@@ -2528,12 +2911,15 @@
     // offer to change it.
     $("namePrompt").hidden = gone || r.status !== "live" || renamingDevice || !!store.get(NAME_KEY, "");
     $("namePromptText").textContent = `Others in this room see this device as “${roomAs(r)}”.`;
-    // How much the room holds now, as the server keeps it (encrypted).
-    let held = 0;
-    for (const c of r.clips.values()) held += Number.isFinite(c.stored) ? c.stored : 0;
+    // How full the room is: as the server counts it (each clip's encrypted
+    // body and details: what its limit is on), else as the clips here add up.
+    let held = r.bytes ?? 0;
+    if (r.bytes == null) for (const c of r.clips.values()) held += Number.isFinite(c.stored) ? c.stored : 0;
     const usage = $("usage");
-    usage.hidden = gone || r.status !== "live" || !held;
-    usage.textContent = `${fmtBytes(held)} of ${fmtBytes(ROOM_BYTES)}`;
+    usage.hidden = gone || r.status !== "live";
+    $("usageText").textContent = fmtBytes(held);
+    $("usageOf").textContent = ` of ${fmtBytes(ROOM_BYTES)}`;
+    $("usageFill").style.width = `${Math.min(100, (100 * held) / ROOM_BYTES)}%`;
     usage.classList.toggle("near", held > ROOM_BYTES * .8);
     usage.title = `This room holds ${fmtBytes(held)} of its ${fmtBytes(ROOM_BYTES)}. Past that, its oldest clips go.`;
     // Shown by itself only in a room with nothing in it and nobody else: one
@@ -2547,6 +2933,16 @@
     $("inviteText").textContent = (others.length ? `To add a device${to}, open` : `No other device here yet. To add one${to}, open`) +
       ` this link on it, or go to ${SITE} and enter ${fmtCode(r.code)}.`;
     $("inviteUrl").value = roomUrl(r.code, r.title);
+    // The QR code: the link without the room's name (shorter, so easier to
+    // scan; the room shows its own name once it's open).
+    const qrUrl = roomUrl(r.code, "");
+    if (inviteOpen && qrFor !== qrUrl) {
+      const svg = qrSvg(qrUrl);
+      qrFor = qrUrl;
+      if (svg) { svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "QR code of the room's link"); }
+      $("qrBox").replaceChildren(...(svg ? [svg] : []));
+      $("inviteQr").hidden = !svg;
+    }
     // The address bar's link follows the name too. (The browser keeps it
     // percent-encoded, so compare it the way the browser would write it.)
     if (!gone && location.hash !== new URL(roomHash(r.code, r.title), location.href).hash && codeFrom(location.hash) === r.code)
@@ -2561,12 +2957,27 @@
     // (A full-size original isn't listed on its own: its picture's Full size
     // button is how to get it, and deleting the picture deletes it too.)
     if (r.filter && !groups.get(r.filter)?.n) r.filter = null;
+    // What's shown: from the chosen sender, of the chosen kind, matching
+    // what's searched for (its title, text, file name, or who sent it; never
+    // a secret's text). Clips still sending show only with no filter on.
+    const KINDS = { text: ["Text", "edit"], image: ["Pictures", "image"], file: ["Files", "file"] };
+    const kindCount = new Map();
+    for (const c of shown) kindCount.set(c.kind, (kindCount.get(c.kind) || 0) + 1);
+    if (r.kind && !kindCount.get(r.kind)) r.kind = null;
+    const q = (r.query || "").trim().toLowerCase();
+    const filtering = !!(r.filter || r.kind || q);
+    const matches = c => (!r.filter || keyOf(c) === r.filter) && (!r.kind || c.kind === r.kind)
+      && (!q || [c.title, c.secret ? "" : c.text, c.name, c.by, isMine(r, c) ? "you" : ""].join("\n").toLowerCase().includes(q));
     const rank = new Map([...groups.keys()].map((k, i) => [k, i]));
     const ORDER = { new: (a, b) => b.id - a.id, old: (a, b) => a.id - b.id, who: (a, b) => rank.get(keyOf(a)) - rank.get(keyOf(b)) || b.id - a.id };
     const want = [], sending = [];
     for (const op of [...r.outbox.values()].reverse()) if (!op.preview?.original) sending.push(["p" + op.nonce, { ...op.preview }, true]);
+    // Pinned clips first, in the same order; then ones still sending (at the
+    // newest end), and the rest.
+    const sorted = shown.sort(ORDER[sort]);
+    for (const c of sorted) if (c.pinned) want.push(["c" + c.id, c, false]);
     if (sort !== "old") want.push(...sending);
-    for (const c of shown.sort(ORDER[sort])) want.push(["c" + c.id, c, false]);
+    for (const c of sorted) if (!c.pinned) want.push(["c" + c.id, c, false]);
     if (sort === "old") want.push(...sending.reverse());
     const keep = new Set(want.map(w => w[0]));
     for (const [k, e] of clipEls) if (!keep.has(k)) {
@@ -2575,23 +2986,33 @@
       clipEls.delete(k);
     }
     let prev = null;
+    let showing = 0;
     for (const [k, c, pending] of want) {
       let e = clipEls.get(k);
       if (!e) { e = clipEl(c, pending); clipEls.set(k, e); }
+      if (!pending) e.clip = c; // (what the picture viewer steps through)
       e.classList.toggle("new", !pending && flashIds.has(c.id));
       const key = pending ? "me" : keyOf(c);
-      e.hidden = !!r.filter && key !== r.filter;
+      e.hidden = pending ? filtering : !matches(c);
+      if (!pending && !e.hidden) showing++;
       e.style.setProperty("--who", colour(key));
       const at = prev ? prev.nextSibling : clipsEl.firstChild;
       if (at !== e) clipsEl.insertBefore(e, at);
       prev = e;
     }
     $("listHead").hidden = gone || (!want.length && r.status !== "live");
-    const showing = r.filter ? groups.get(r.filter).n : shown.length;
-    $("clipCount").textContent = !shown.length ? "" : r.filter ? `${showing} of ${shown.length}` : String(shown.length);
+    $("clipCount").textContent = !shown.length ? "" : filtering ? `${showing} of ${shown.length}` : String(shown.length);
+    $("noMatch").hidden = !filtering || showing > 0 || !shown.length;
+    $("noMatch").textContent = q ? `Nothing here matches “${r.query.trim()}”.` : "No clips like that here.";
+    const searching = !gone && (r.searchOpen || !!q) && shown.length > 0;
+    $("searchRow").hidden = !searching;
+    $("searchBtn").setAttribute("aria-pressed", String(searching));
+    $("searchBtn").hidden = gone || !shown.length;
+    if ($("searchInput").value !== (r.query || "") && document.activeElement !== $("searchInput")) $("searchInput").value = r.query || "";
     // One chip per sender, when there's more than one.
     const active = [...groups.values()].filter(g => g.n);
-    $("filters").hidden = gone || active.length < 2;
+    const kinds = Object.keys(KINDS).filter(k => kindCount.get(k));
+    $("filters").hidden = gone || (active.length < 2 && kinds.length < 2);
     const fchip = (key, name, n) => {
       const b = el("button", "fchip");
       b.type = "button";
@@ -2602,10 +3023,24 @@
       b.onclick = () => { r.filter = key && r.filter !== key ? key : null; render(); };
       return b;
     };
-    $("senders").replaceChildren(...(active.length < 2 ? [] : [fchip(null, "Everyone", shown.length), ...active.map(g => fchip(g.key, g.name, g.n))]));
+    // A chip per kind (tap again to show all kinds).
+    const kchip = k => {
+      const b = el("button", "fchip kindchip");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(r.kind === k));
+      b.append(icon(KINDS[k][1]), el("span", "", KINDS[k][0]), el("span", "n", String(kindCount.get(k))));
+      b.title = r.kind === k ? "Show every kind" : `Show only ${KINDS[k][0].toLowerCase()}`;
+      b.onclick = () => { r.kind = r.kind === k ? null : k; render(); };
+      return b;
+    };
+    const kindChips = kinds.length < 2 ? [] : kinds.map(kchip);
+    const senderChips = active.length < 2 ? [] : [fchip(null, "Everyone", shown.length), ...active.map(g => fchip(g.key, g.name, g.n))];
+    $("senders").replaceChildren(...kindChips, ...(kindChips.length && senderChips.length ? [el("span", "gap")] : []), ...senderChips);
     $("sortBtn").disabled = shown.length < 2;
     $("clearBtn").disabled = !r.clips.size;
     $("exportBtn").disabled = !r.clips.size || exporting;
+
+    refreshViewer();
 
     // empty, or gone
     const showEmpty = gone || (!want.length && r.status === "live");
@@ -2629,6 +3064,7 @@
   iconLabel($("sendBtn"), "send", "Send");
   iconLabel($("clearBtn"), "trash", "Clear all");
   $("exportBtn").append(icon("export"));
+  $("searchBtn").append(icon("search"));
   $("exportBtn").onclick = exportRoom;
   iconLabel($("pasteBtn"), "paste", "Paste");
   iconLabel($("attachBtn"), "attach", "Attach");
@@ -2701,7 +3137,10 @@
       for (let tries = 0; tries < 3; tries++) {
         const code = randomCode(), { id } = await roomKeys(code);
         const res = await fetch(`${API}/rooms`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-        if (res.status === 201) return go(code);
+        if (res.status === 201) {
+          if (pendingShare && pendingShare.code === null) pendingShare.code = code; // shared from another app: it goes here
+          return go(code);
+        }
         if (res.status !== 409) return toast((await res.json().catch(() => ({}))).error || "Couldn't make a room. Try again.");
       }
       toast("Couldn't make a room. Try again.");
@@ -2750,7 +3189,158 @@
     const n = room.clips.size;
     if (await ask(`Delete all ${n} clip${n === 1 ? "" : "s"} for everyone in the room? This can't be undone.`, "Clear all", true)) send({ t: "clear" });
   };
-  $("viewer").addEventListener("click", () => $("viewer").close());
+
+  // ---------- the picture viewer ----------
+  // A picture full size, with Copy, Save, Full size (when the room has the
+  // original) and Close under it. The arrows (or a swipe, or the arrow
+  // keys) step through the pictures shown in the room, in the order shown.
+  let viewing = null;
+  const viewerList = () => [...clipsEl.children].filter(e => !e.hidden && e.clip?.kind === "image").map(e => e.clip);
+  // (`same`: the picture already shown, with the room changed around it:
+  // only where it stands and what's offered are brought up to date.)
+  function showPicture(c, same = false) {
+    if (!room || !c) return;
+    const v = $("viewer"), list = viewerList(), i = list.findIndex(x => x.id === c.id);
+    viewing = c;
+    const img = $("viewerImg");
+    if (img.getAttribute("src") !== c.url) img.src = c.url;
+    img.alt = c.title || `Picture from ${isMine(room, c) ? "you" : c.by}`;
+    $("viewerCount").textContent = list.length > 1 && i >= 0 ? `${i + 1} of ${list.length}` : "";
+    $("viewerPrev").disabled = i <= 0;
+    $("viewerNext").disabled = i < 0 || i >= list.length - 1;
+    const save = $("viewerSave");
+    save.href = c.url;
+    save.download = imageName(c);
+    const o = originalOf(c);
+    $("viewerFull").hidden = !o || o.expired;
+    $("viewerFull").title = o ? `Download the original (${fmtBytes(o.size)})` : "";
+    if (!same) { iconLabel($("viewerCopy"), "copy", "Copy"); $("viewerCopy").classList.remove("done"); }
+    if (!v.open) v.showModal();
+  }
+  function stepPicture(d) {
+    if (!viewing) return;
+    const list = viewerList(), i = list.findIndex(x => x.id === viewing.id);
+    if (i >= 0 && list[i + d]) showPicture(list[i + d]);
+  }
+  // The room changed while it's open: the picture as it is now, or closed
+  // if it was deleted.
+  function refreshViewer() {
+    if (!viewing || !$("viewer").open) return;
+    const now = room?.clips.get(viewing.id);
+    if (!now) $("viewer").close(); else showPicture(now, now.id === viewing.id);
+  }
+  $("viewerPrev").append(icon("back"));
+  $("viewerNext").append(icon("next"));
+  $("viewerPrev").onclick = () => stepPicture(-1);
+  $("viewerNext").onclick = () => stepPicture(1);
+  iconLabel($("viewerSave"), "download", "Save");
+  iconLabel($("viewerFull"), "download", "Full size");
+  iconLabel($("viewerClose"), "close", "Close");
+  $("viewerClose").onclick = () => $("viewer").close();
+  $("viewer").addEventListener("close", () => { viewing = null; $("viewerImg").removeAttribute("src"); });
+  let viewerReset = null;
+  $("viewerCopy").onclick = async () => {
+    const c = viewing, b = $("viewerCopy");
+    if (!c) return;
+    if (!(await copyClip(c))) return toast("This browser can't copy images. Save it, or long-press the picture.");
+    iconLabel(b, "check", "Copied");
+    b.classList.add("done");
+    clearTimeout(viewerReset);
+    viewerReset = setTimeout(() => { iconLabel(b, "copy", "Copy"); b.classList.remove("done"); }, 1600);
+  };
+  $("viewerFull").onclick = () => {
+    const c = viewing, o = c && originalOf(c);
+    if (o) downloadFile(o, $("viewerFull"), "Full size", originalName(c, o));
+  };
+  // Tapping the picture or the dark around it closes it; a swipe steps.
+  let swipe = null, swiped = false;
+  $("viewerStage").addEventListener("pointerdown", e => { swipe = { x: e.clientX, y: e.clientY }; swiped = false; });
+  $("viewerStage").addEventListener("pointerup", e => {
+    if (!swipe) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; stepPicture(dx < 0 ? 1 : -1); }
+  });
+  $("viewerImg").addEventListener("click", () => { if (!swiped) $("viewer").close(); swiped = false; });
+  $("viewer").addEventListener("click", e => { if (e.target === $("viewer") || e.target === $("viewerStage")) $("viewer").close(); });
+  document.addEventListener("keydown", e => {
+    if (!$("viewer").open) return;
+    if (e.key === "ArrowLeft") { e.preventDefault(); stepPicture(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); stepPicture(1); }
+  });
+
+  // ---------- shared from another app ----------
+  // On Android, with Clipboard installed, something shared to it from
+  // another app is kept on this device by the service worker (sw.js), which
+  // then opens this page at ?shared. It's sent to the room chosen here, like
+  // anything pasted, and deleted from the device either way.
+  // The service worker does only that: it never keeps the page itself.
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+  let pendingShare = null; // {files, text, title, code}: code null until a new room has one
+  async function takeShared() {
+    if (!("caches" in window) || !(await caches.has("clipboard-share"))) return null;
+    const cache = await caches.open("clipboard-share"), out = { files: [], text: "", title: "" };
+    const keys = (await cache.keys()).map(q => q.url).sort((a, b) => (Number(a.split("/").pop()) || 0) - (Number(b.split("/").pop()) || 0));
+    for (const url of keys) {
+      const res = await cache.match(url);
+      if (!res) continue;
+      if (url.endsWith("/share/meta")) {
+        const m = await res.json().catch(() => ({}));
+        out.text = typeof m.text === "string" ? m.text : "";
+        out.title = cleanTitle(m.title);
+      } else {
+        const blob = await res.blob();
+        let name = "";
+        try { name = decodeURIComponent(res.headers.get("X-Name") || ""); } catch {}
+        out.files.push(new File([blob], cleanFileName(name || "shared"), { type: blob.type }));
+      }
+    }
+    await caches.delete("clipboard-share");
+    return out.files.length || out.text ? out : null;
+  }
+  function sendShared(s) {
+    if (s.files.length) sendFiles(s.files, s.title);
+    if (!s.text) return;
+    const title = s.files.length ? "" : s.title, n = sendText(s.text, title);
+    if (n === "long") sendLongText(s.text, title);
+    else if (n) sentToast();
+  }
+  function deliverShare() {
+    const s = pendingShare;
+    if (!s || !room?.key || room.code !== s.code) return;
+    pendingShare = null;
+    sendShared(s);
+  }
+  function pickShareRoom(s) {
+    const dlg = $("sharePick"), n = s.files.length, pics = s.files.filter(f => f.type.startsWith("image/")).length;
+    const what = [n ? (pics === n ? `${n} picture${n === 1 ? "" : "s"}` : `${n} file${n === 1 ? "" : "s"}`) : "", s.text ? (httpUrl(s.text) ? "a link" : "some text") : ""].filter(Boolean);
+    $("shareWhat").textContent = `Shared from another app: ${what.join(" and ")}.`;
+    const close = () => { dlg.close(); dlg.oncancel = null; };
+    const cancel = () => { close(); toast("Nothing was sent."); };
+    $("shareRooms").replaceChildren(...recentRooms().map(r => {
+      const li = document.createElement("li"), b = el("button", "open");
+      b.type = "button";
+      const name = typeof r.name === "string" && r.name ? cleanTitle(r.name).slice(0, MAX_ROOM_NAME_CHARS) : "";
+      if (name) {
+        const label = el("span", "rname"), sub = el("span", "sub");
+        sub.append(el("span", "code", fmtCode(r.code)), el("span", "when", "opened " + ago(r.at)));
+        label.append(el("b", "", name), sub);
+        b.append(label);
+      } else b.append(el("span", "code", fmtCode(r.code)), el("span", "when", "opened " + ago(r.at)));
+      b.onclick = () => { close(); pendingShare = { ...s, code: r.code }; go(r.code); deliverShare(); };
+      li.append(b);
+      return li;
+    }));
+    $("shareRooms").hidden = !recentRooms().length;
+    $("shareNew").onclick = () => { close(); pendingShare = { ...s, code: null }; $("newRoom").click(); };
+    $("shareCancel").onclick = cancel;
+    dlg.oncancel = e => { e.preventDefault(); cancel(); };
+    dlg.showModal();
+  }
+  if (new URLSearchParams(location.search).has("shared")) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    takeShared().then(s => { if (s) pickShareRoom(s); }, () => {});
+  }
 
   route();
 })();
