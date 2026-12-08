@@ -283,7 +283,7 @@
   /* A long title gives way ("…"), never who sent it. */
   .grid .clip .meta .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grid .clip .acts { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: 0; }
-  .grid .clip .acts .copy { order: -1; flex: 1; min-width: 0; padding: 0 8px; margin-right: 4px; }
+  .grid .clip .acts .copy { order: -2; flex: 1; min-width: 0; padding: 0 8px; margin-right: 4px; }
   /* Copy is a card's main action in the grid: the widest button along its
      foot, tinted, with its label when the card has room for it. */
   .grid .clip { container-type: inline-size; }
@@ -297,7 +297,9 @@
   .grid .clip:not(.open) .meta .ed { display: none; }
   @media (max-width: 340px) { .clips.grid { grid-template-columns: minmax(0, 1fr); } }
   .grid .clip.open .meta .mname { white-space: normal; }
-  .grid .clip .acts .full { order: 0; flex: none; width: var(--h-sm); padding: 0; margin: 0; gap: 0; font-size: 0; border-color: transparent; color: var(--muted); }
+  /* Full size stands in for Save, so it takes Save's place: right after
+     Copy, before Edit and Delete, the same order as every other picture. */
+  .grid .clip .acts .full { order: -1; flex: none; width: var(--h-sm); padding: 0; margin: 0; gap: 0; font-size: 0; border-color: transparent; color: var(--muted); }
   .grid .clip.has-orig .acts .save { display: none; }
   .grid .clip .body { flex: 1; min-height: 0; margin: 0; overflow: hidden; border-radius: var(--r-md); }
   .grid .clip .foot, .grid .clip .more { display: none; }
