@@ -403,7 +403,7 @@
     <div class="empty" id="empty" hidden></div>
 
     <footer class="note">
-      <p>Everything in a room is end-to-end encrypted. The room code is the key: it stays on your devices, and the server only ever gets scrambled data. Anyone with the code can see and delete what's in the room, so share it only with people you trust. Clips are deleted 24 hours after they're posted, and a room 30 days after it was last used. A room keeps its newest 30 clips.</p>
+      <p>Everything in a room is end-to-end encrypted. The room code is the key: it stays on your devices, and the server only ever gets scrambled data. Anyone with the code can see and delete what's in the room, so share it only with people you trust. Clips are deleted 7 days after they're posted, and a room 30 days after it was last used. A room keeps its newest 30 clips.</p>
     </footer>
   </section>
 
@@ -1159,7 +1159,7 @@
     try {
       const r = room;
       const res = await fetch(`${API}/rooms/${r.id}/files/${c.id}`);
-      if (res.status === 404) throw new Error("That file is gone: it was deleted, or it's over a day old.");
+      if (res.status === 404) throw new Error("That file is gone: it was deleted, or it's over 7 days old.");
       if (!res.ok || !res.body) throw new Error("Couldn't download it. Try again.");
       const reader = res.body.getReader(), parts = [];
       let got = 0;

@@ -312,7 +312,7 @@ describe("a room", () => {
     expect((await a.next("error")).message).toMatch(/Slow down/);
   });
 
-  it("deletes clips a day after they're posted", async () => {
+  it("deletes clips 7 days after they're posted", async () => {
     const id = await createRoom();
     const a = await connect(id);
     await a.synced();

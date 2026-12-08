@@ -23,7 +23,7 @@ export const MAX_ROOM_BYTES = 500 * 1024 * 1024;
 // A clip is deleted this long after it was posted. A room with no clips left
 // is removed this long after it was last opened or posted to (never while a
 // device has it open: it's looked at again later).
-export const CLIP_TTL_MS = 24 * 3600_000;
+export const CLIP_TTL_MS = 7 * 24 * 3600_000;
 export const ROOM_TTL_MS = 30 * 24 * 3600_000;
 const RECHECK_MS = 3600_000;
 // Per connection: bursts of this many messages, then this many a second; a

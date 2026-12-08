@@ -60,7 +60,7 @@ consistent and has no sockets; polling a database wouldn't be instant.)
 - A room keeps its newest 30 clips, 500 MB in all. All rooms together keep to 3 GB (`src/budget.ts`): the
   account's 5 GB of Durable Object storage on the free plan is shared with marksix-pool and the MJ worker,
   and filling it would stop them saving too. A file that would go over is refused ("Clipboard is out of
-  space right now"). A clip is deleted 24 hours after it was posted; a room
+  space right now"). A clip is deleted 7 days after it was posted; a room
   with no clips left, 30 days after it was last opened or posted to (never while someone has it open).
 
 ## Local development
