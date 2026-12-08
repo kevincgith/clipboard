@@ -819,8 +819,13 @@
   // A room's link: its code, and its name (if it has one) so the link says
   // which room it is. Both stay in the part after "#", which browsers never
   // send to any server. (Opening it, the name shown is the one the room
-  // itself has: a link's name is only a label.)
-  const roomHash = (code, name) => "#room=" + code + (name ? "&name=" + encodeURIComponent(name).replace(/%20/g, "+") : "");
+  // itself has: a link's name is only a label.) Letters of any language,
+  // digits and emoji stay as they are, so a pasted link reads "迷惑" rather
+  // than "%E8%BF%B7%E6%83%91"; anything else that could break the link is
+  // encoded.
+  const nameParam = name => [...name].map(ch => ch === " " ? "+"
+    : ch > "\x7f" && /[\p{L}\p{M}\p{N}\p{Extended_Pictographic}]/u.test(ch) ? ch : encodeURIComponent(ch)).join("");
+  const roomHash = (code, name) => "#room=" + code + (name ? "&name=" + nameParam(name) : "");
   const roomUrl = (code, name) => location.origin + location.pathname + roomHash(code, name);
 
   // ---------- this device ----------
@@ -2143,8 +2148,9 @@
     $("inviteText").textContent = (others.length ? `To add a device${to}, open` : `No other device here yet. To add one${to}, open`) +
       ` this link on it, or go to ${SITE} and enter ${fmtCode(r.code)}.`;
     $("inviteUrl").value = roomUrl(r.code, r.title);
-    // The address bar's link follows the name too.
-    if (!gone && location.hash !== roomHash(r.code, r.title) && codeFrom(location.hash) === r.code)
+    // The address bar's link follows the name too. (The browser keeps it
+    // percent-encoded, so compare it the way the browser would write it.)
+    if (!gone && location.hash !== new URL(roomHash(r.code, r.title), location.href).hash && codeFrom(location.hash) === r.code)
       history.replaceState(history.state, "", location.pathname + location.search + roomHash(r.code, r.title));
 
     // composer
