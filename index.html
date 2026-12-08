@@ -815,7 +815,12 @@
   const forgetUrl = c => { if (c?.url) URL.revokeObjectURL(c.url); };
   // A clip's title: one line, no control characters or text-direction marks.
   const cleanTitle = s => typeof s === "string" ? s.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_CHARS) : "";
-  const roomUrl = code => location.origin + location.pathname + "#room=" + code;
+  // A room's link: its code, and its name (if it has one) so the link says
+  // which room it is. Both stay in the part after "#", which browsers never
+  // send to any server. (Opening it, the name shown is the one the room
+  // itself has: a link's name is only a label.)
+  const roomHash = (code, name) => "#room=" + code + (name ? "&name=" + encodeURIComponent(name).replace(/%20/g, "+") : "");
+  const roomUrl = (code, name) => location.origin + location.pathname + roomHash(code, name);
 
   // ---------- this device ----------
   function guessName() {
@@ -2082,9 +2087,13 @@
     $("invite").hidden = !inviteOpen;
     $("inviteBtn").hidden = gone;
     iconLabel($("inviteBtn"), "invite", inviteOpen ? "Hide" : "Invite");
-    $("inviteText").textContent = (others.length ? "To add a device, open" : "No other device here yet. To add one, open") +
+    const to = r.title ? ` to “${r.title}”` : "";
+    $("inviteText").textContent = (others.length ? `To add a device${to}, open` : `No other device here yet. To add one${to}, open`) +
       ` this link on it, or go to ${SITE} and enter ${fmtCode(r.code)}.`;
-    $("inviteUrl").value = roomUrl(r.code);
+    $("inviteUrl").value = roomUrl(r.code, r.title);
+    // The address bar's link follows the name too.
+    if (!gone && location.hash !== roomHash(r.code, r.title) && codeFrom(location.hash) === r.code)
+      history.replaceState(history.state, "", location.pathname + location.search + roomHash(r.code, r.title));
 
     // composer
     $("composer").hidden = gone;
@@ -2210,9 +2219,9 @@
   };
   $("copyLink").onclick = async () => {
     if (!room) return;
-    const url = roomUrl(room.code);
+    const name = room.title, url = roomUrl(room.code, name);
     if (navigator.share && !hasKeyboard) {
-      try { await navigator.share({ title: "Clipboard room", text: `Join my clipboard room: ${fmtCode(room.code)}`, url }); return; }
+      try { await navigator.share({ title: name || "Clipboard room", text: name ? `Join “${name}” on Clipboard (room ${fmtCode(room.code)})` : `Join my clipboard room: ${fmtCode(room.code)}`, url }); return; }
       catch (e) { if (e.name === "AbortError") return; }
     }
     if (await copyText(url)) toast("Link copied. Open it on the other device.");
