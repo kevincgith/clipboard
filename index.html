@@ -308,8 +308,10 @@
   .grid .clip pre.txt { font-size: var(--fs-xs); padding: 8px 10px; min-height: 100%; }
   .grid .clip.k-text .body { cursor: pointer; }
   .grid .clip.k-text:not(.open) .body { mask-image: linear-gradient(#000 70%, transparent); -webkit-mask-image: linear-gradient(#000 70%, transparent); }
-  .grid .clip .picbtn { width: 100%; height: 100%; }
-  .grid .clip img.pic { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+  /* The whole picture, fitted into the card's box (no cropping), on a soft
+     backdrop where its shape leaves room. */
+  .grid .clip .picbtn { width: 100%; height: 100%; background: var(--bg); }
+  .grid .clip img.pic { width: 100%; height: 100%; max-height: none; object-fit: contain; background: none; border-radius: 0; }
   .grid .clip .file { flex-direction: column; align-items: flex-start; gap: 8px; height: 100%; }
   .grid .clip .file b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: var(--fs-sm); }
   .grid .clip.open { grid-column: 1 / -1; height: auto; }
