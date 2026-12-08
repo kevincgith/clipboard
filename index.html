@@ -312,6 +312,8 @@
      backdrop where its shape leaves room. */
   .grid .clip .picbtn { width: 100%; height: 100%; background: var(--bg); }
   .grid .clip img.pic { width: 100%; height: 100%; max-height: none; object-fit: contain; background: none; border-radius: 0; }
+  /* Or, chosen with the layout button, filling the box and cropped to it. */
+  .grid.fill .clip img.pic { object-fit: cover; }
   .grid .clip .file { flex-direction: column; align-items: flex-start; gap: 8px; height: 100%; }
   .grid .clip .file b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: var(--fs-sm); }
   .grid .clip.open { grid-column: 1 / -1; height: auto; }
@@ -626,6 +628,7 @@
     inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
     grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     list: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    gridfill: '<g fill="currentColor" fill-opacity=".35"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></g>',
     edit: '<path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
     auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6L6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>',
@@ -1784,7 +1787,7 @@
       // opens the whole clip in place, and again closes it. (Not when the
       // tap was on its link, or ended a selection.)
       body.onclick = e => {
-        if (view !== "grid" || e.target.closest("a, button") || String(getSelection())) return;
+        if (!isGrid() || e.target.closest("a, button") || String(getSelection())) return;
         if (card.classList.toggle("open")) card.scrollIntoView({ block: "nearest" });
       };
       const lines = c.text.split("\n").length, bytes = utf8Bytes(c.text);
@@ -2045,22 +2048,28 @@
   $("roomNameInput").addEventListener("blur", () => endRoomRename(true));
   addEventListener("roomclosed", () => { renamingRoom = false; $("roomNameInput").hidden = true; });
 
-  // How the clips are laid out: a grid of small cards, or a list of whole
-  // clips. Kept on this device.
-  let view = store.get(VIEW_KEY, "grid") === "list" ? "list" : "grid";
+  // How the clips are laid out: a grid of small cards showing whole
+  // pictures, the same grid with pictures filling their cards (cropped), or a
+  // list of whole clips. Kept on this device. Like the theme button, the
+  // button shows the current layout and steps to the next.
+  const VIEWS = { grid: ["grid", "Grid, whole pictures"], fill: ["gridfill", "Grid, pictures fill their cards"], list: ["list", "List"] };
+  let view = store.get(VIEW_KEY, "grid");
+  if (!Object.hasOwn(VIEWS, view)) view = "grid";
+  const isGrid = () => view !== "list";
   function showView() {
-    const grid = view === "grid", label = grid ? "Show as a list" : "Show as a grid";
-    clipsEl.classList.toggle("grid", grid);
-    const b = $("viewBtn");
-    b.replaceChildren(icon(grid ? "list" : "grid"));
-    b.title = label;
-    b.setAttribute("aria-label", label);
+    const [ico, name] = VIEWS[view], b = $("viewBtn");
+    clipsEl.classList.toggle("grid", isGrid());
+    clipsEl.classList.toggle("fill", view === "fill");
+    b.replaceChildren(icon(ico));
+    b.title = `Layout: ${name}`;
+    b.setAttribute("aria-label", `Layout: ${name}. Change it`);
     for (const e of clipsEl.querySelectorAll(".clip.open")) e.classList.remove("open");
   }
   $("viewBtn").onclick = () => {
-    view = view === "grid" ? "list" : "grid";
+    view = { grid: "fill", fill: "list", list: "grid" }[view];
     store.set(VIEW_KEY, view);
     showView();
+    toast(VIEWS[view][1]);
   };
   showView();
 
