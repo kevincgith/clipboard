@@ -20,12 +20,15 @@
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Budget"] }
   ],
-  // Per address: rooms made, and codes looked up / connected to. (The ids
+  // Per address: rooms made, codes looked up / connected to, and files
+  // downloaded. (The ids
   // only need to be unique within the account: the MJ worker uses 1001-1004,
   // marksix-pool 2001-2002.)
   "ratelimits": [
     { "name": "CREATE_LIMIT", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } },
-    { "name": "OPEN_LIMIT", "namespace_id": "3002", "simple": { "limit": 30, "period": 60 } }
+    { "name": "OPEN_LIMIT", "namespace_id": "3002", "simple": { "limit": 30, "period": 60 } },
+    // Files downloaded (an export downloads every file in the room).
+    { "name": "DOWNLOAD_LIMIT", "namespace_id": "3003", "simple": { "limit": 120, "period": 60 } }
   ],
   "vars": {
     // Pages allowed to use the API, comma-separated, besides localhost

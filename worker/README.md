@@ -59,9 +59,13 @@ consistent and has no sockets; polling a database wouldn't be instant.)
   decrypts it and saves it under its real name.
 - There are no accounts: anyone with the code may read and delete anything in the room.
 - Only pages in `ALLOWED_ORIGINS` (and localhost) may use it. Per address, 10 rooms a minute may be made
-  and 30 lookups or connections a minute opened; each connection may send bursts of 20, then 3 a
-  second. Up to 20 connections per room.
-- A room keeps any number of clips, up to 500 MB in all (past that its oldest go). All rooms together keep to 3 GB (`src/budget.ts`): the
+  and 30 lookups or connections a minute opened, and 120 files a minute downloaded; each connection may
+  send bursts of 20, then 3 a second. Up to 20 connections per room.
+- A room keeps up to 2000 clips (`MAX_CLIPS`) and 500 MB in all, of which text and pictures (clips kept
+  in the room's rows rather than as files) may be 100 MB; past any of these its oldest go. A clip's size
+  counts its encrypted details and sender as well as its body, and each room counts 64 KB just for
+  existing, so empty rooms count too. An edit that makes a clip bigger is held to the same limits.
+  All rooms together keep to 3 GB (`src/budget.ts`): the
   account's 5 GB of Durable Object storage on the free plan is shared with marksix-pool and the MJ worker,
   and filling it would stop them saving too. A file that would go over is refused ("Clipboard is out of
   space right now"). A clip over 5 MiB as stored (`BIG_CLIP_BYTES`: a file) has its body deleted 7 days

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { joinFrame, MAX_FILE_BYTES, MAX_INLINE_BYTES, parseClipFrame, parseEditFrame, parseOp, Refusal, splitFrame, type Clip } from "../src/model";
 import { isAllowedOrigin, roomId } from "../src/index";
 import { MAX_TOTAL_BYTES } from "../src/budget";
-import { BIG_CLIP_BYTES, CLIP_TTL_MS, ROOM_TTL_MS, upgrade } from "../src/room";
+import { BIG_CLIP_BYTES, CLIP_TTL_MS, MAX_CLIPS, MAX_INLINE_ROOM_BYTES, ROOM_OVERHEAD, ROOM_TTL_MS, upgrade } from "../src/room";
 
 const ORIGIN = "http://localhost:8791";
 const BASE = "https://room.test";
@@ -91,6 +91,8 @@ const download = (id: string, clip: number, origin: string | null = ORIGIN) =>
 const chunkRows = (id: string) =>
   runInDurableObject(env.ROOMS.getByName(id), (_, state) => state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chunks").one().n);
 const budgetOf = () => env.BUDGET.getByName("all").total();
+// All a room counts as taking (what it tells the budget).
+const held = (id: string) => runInDurableObject(env.ROOMS.getByName(id), (instance) => (instance as unknown as { totalBytes(): number }).totalBytes());
 const exists = async (id: string) => (await SELF.fetch(`${BASE}/rooms/${id}`, { headers: { Origin: ORIGIN } })).status === 200;
 
 // Make everything in a room look `ms` older.
@@ -258,16 +260,19 @@ describe("a room", () => {
     const b = await connect(id);
     await a.synced();
     await b.synced();
-    const before = await budgetOf();
+    const before = await budgetOf(), empty = await held(id);
+    expect(empty).toBe(ROOM_OVERHEAD); // counted even with nothing in it
     a.clip(pattern(100));
     a.clip(pattern(3000), { inline: false });
     const one = (await b.next("clip")).clip!;
     const file = (await b.next("clip")).clip!;
-    expect(await budgetOf()).toBe(before + 3100);
+    const both = await held(id);
+    expect(both - empty).toBeGreaterThan(3100); // bodies, and their details too
+    expect(await budgetOf()).toBe(before - empty + both);
     b.send({ t: "delete", id: file.id });
     expect((await a.next("deleted")).ids).toEqual([file.id]);
     expect(await chunkRows(id)).toBe(0);
-    expect(await budgetOf()).toBe(before + 100);
+    expect(await budgetOf()).toBe(before - empty + (await held(id)));
     b.send({ t: "clear" });
     await a.next("cleared");
     expect(await (await connect(id)).synced()).toEqual([]);
@@ -275,7 +280,51 @@ describe("a room", () => {
     expect(one.id).toBeLessThan(file.id);
   });
 
-  it("keeps any number of clips", async () => {
+  it("counts a clip's details as well as its body", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    await a.synced();
+    const empty = await held(id);
+    const bigMeta = "A".repeat(4000);
+    a.clip(pattern(28), { meta: bigMeta });
+    await a.next("clip");
+    expect((await held(id)) - empty).toBeGreaterThanOrEqual(28 + bigMeta.length);
+  });
+
+  it("keeps up to MAX_CLIPS clips, letting the oldest go", async () => {
+    const id = await createRoom();
+    // A room already full (put straight in, past the rate limit).
+    await runInDurableObject(env.ROOMS.getByName(id), (_, state) => {
+      for (let i = 0; i < MAX_CLIPS; i++)
+        state.storage.sql.exec("INSERT INTO clips (meta, inline, data, size, by, src, at) VALUES (?, 1, ?, 1, '', 'x', ?)", META, new Uint8Array(1).buffer, Date.now());
+    });
+    const a = await connect(id);
+    const old = await a.synced();
+    a.clip(pattern(40));
+    expect((await a.next("deleted")).ids).toEqual([old[0].clip!.id]);
+    const now = await (await connect(id)).synced();
+    expect(now).toHaveLength(MAX_CLIPS);
+    expect(now.at(-1)!.clip!.size).toBe(40);
+  });
+
+  it("keeps text and pictures within MAX_INLINE_ROOM_BYTES, an edit included", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    await a.synced();
+    // Nearly full of inline bytes (one big row put straight in), then a small
+    // clip edited to be big: the oldest inline clip goes, the edited stays.
+    await runInDurableObject(env.ROOMS.getByName(id), (_, state) => {
+      state.storage.sql.exec("INSERT INTO clips (meta, inline, data, size, by, src, at) VALUES (?, 1, NULL, ?, '', 'x', ?)", META, MAX_INLINE_ROOM_BYTES - 1000, Date.now());
+    });
+    const filler = await runInDurableObject(env.ROOMS.getByName(id), (_, state) => state.storage.sql.exec<{ id: number }>("SELECT MAX(id) AS id FROM clips").one().id);
+    a.clip(pattern(100));
+    const small = (await a.next("clip")).clip!;
+    a.ws.send(joinFrame({ t: "edit", id: small.id, meta: META }, pattern(5000)));
+    expect((await a.next("deleted")).ids).toEqual([filler]);
+    expect((await a.next("clip", (m) => m.clip!.id === small.id)).clip!.size).toBe(5000);
+  });
+
+  it("keeps any number of clips under the limits", async () => {
     const id = await createRoom();
     const a = await connect(id);
     const b = await connect(id); // two devices, so neither goes over its own rate
@@ -310,7 +359,7 @@ describe("a room", () => {
     const b = await connect(id);
     await a.synced();
     await b.synced();
-    const before = await budgetOf();
+    const before = await budgetOf(), empty = await held(id);
     const edit = (clip: number, meta: string, body = new Uint8Array(0)) => a.ws.send(joinFrame({ t: "edit", id: clip, meta }, body));
     a.clip(pattern(100));
     const text = (await b.next("clip")).clip!;
@@ -326,7 +375,7 @@ describe("a room", () => {
     const changed = await b.next("clip", (m) => m.clip!.id === text.id && m.clip!.meta === "ZWRpdGVk");
     expect(changed.clip!.size).toBe(250);
     expect([...changed.body!]).toEqual([...pattern(250)]);
-    expect(await budgetOf()).toBe(before + 3250);
+    expect(await budgetOf()).toBe(before - empty + (await held(id)));
     // A file can be renamed, not changed.
     edit(file.id, "cmVuYW1lZA==");
     expect((await b.next("clip", (m) => m.clip!.id === file.id)).clip!.meta).toBe("cmVuYW1lZA==");
@@ -420,7 +469,7 @@ describe("a room", () => {
     a.clip(pattern(3000), { inline: false });
     await a.next("clip");
     await a.next("clip");
-    const before = await budgetOf();
+    const before = await budgetOf(), had = await held(id);
     await age(id, ROOM_TTL_MS + 60_000);
     await runDurableObjectAlarm(stub);
     expect(await exists(id)).toBe(true); // still open
@@ -428,7 +477,7 @@ describe("a room", () => {
     await new Promise((r) => setTimeout(r, 50));
     await runDurableObjectAlarm(stub);
     expect(await exists(id)).toBe(false);
-    expect(await budgetOf()).toBe(before - 3100);
+    expect(await budgetOf()).toBe(before - had);
     expect(await runDurableObjectAlarm(stub)).toBe(false);
     await runInDurableObject(stub, async (_, state) => expect([...(await state.storage.list()).keys()]).toEqual([]));
   });

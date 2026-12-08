@@ -17,9 +17,19 @@ import type { Env } from "./index";
 
 // Open connections per room.
 export const MAX_CONNECTIONS = 20;
-// What a room keeps: any number of clips, up to this many bytes in all (past
-// it, its oldest go).
+// What a room keeps: up to MAX_CLIPS clips and MAX_ROOM_BYTES in all, of
+// which up to MAX_INLINE_ROOM_BYTES is text and pictures (every device is
+// sent those whole when it opens the room, so they stay well under what a
+// connection can take in one go). Past any of these, the oldest go.
+// Everything a clip takes counts, not only its body: its encrypted details
+// and sender too, and a little for the row (CLIP_OVERHEAD); a room counts
+// ROOM_OVERHEAD for itself, even empty.
+export const MAX_CLIPS = 2000;
 export const MAX_ROOM_BYTES = 500 * 1024 * 1024;
+export const MAX_INLINE_ROOM_BYTES = 100 * 1024 * 1024;
+export const CLIP_OVERHEAD = 128;
+export const ROOM_OVERHEAD = 64 * 1024;
+const CLIP_BYTES_SQL = `size + LENGTH(meta) + LENGTH(by) + COALESCE(LENGTH(nonce), 0) + ${CLIP_OVERHEAD}`;
 // What's kept how long. A big clip (over BIG_CLIP_BYTES as stored: 5 MiB,
 // plus the encryption's IV and tag) has its body deleted this long after it
 // was posted, to free up space: the clip stays, with its encrypted name, as
@@ -144,6 +154,7 @@ export class Room extends DurableObject<Env> {
     this.meta = { code, created: now, used: now, v: LAYOUT };
     await this.ctx.storage.put("meta", this.meta);
     await this.ctx.storage.setAlarm(this.nextCheck());
+    await this.report(); // an empty room takes space too
     return true;
   }
 
@@ -257,8 +268,14 @@ export class Room extends DurableObject<Env> {
     const size = op.body.byteLength;
     // Room in Clipboard as a whole first (counted before this room makes
     // space by letting old clips go, so it errs on the safe side).
-    if (!(await this.budget.reserve(this.meta!.code, this.totalBytes() + size)))
-      return this.send(ws, { t: "error", message: "Clipboard is out of space right now. Try something smaller, or try again later.", nonce: op.nonce });
+    const adds = size + op.meta.length + conn.name.length + (op.nonce?.length ?? 0) + CLIP_OVERHEAD;
+    const room = await this.reserve(this.totalBytes() + adds);
+    if (room !== true) return this.send(ws, { t: "error", message: room, nonce: op.nonce });
+    // (Sent twice at once, from two sockets: the other one got here first.)
+    if (op.nonce) {
+      const had = this.sql.exec<Row>("SELECT * FROM clips WHERE nonce = ?", op.nonce).toArray()[0];
+      if (had) return this.sendRaw(ws, clipFrame(had));
+    }
     const row = this.sql
       .exec<Row>(
         "INSERT INTO clips (meta, inline, data, size, by, src, at, nonce) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
@@ -275,18 +292,40 @@ export class Room extends DurableObject<Env> {
     if (!op.inline)
       for (let seq = 0, at = 0; at < size; seq++, at += CHUNK_BYTES)
         this.sql.exec("INSERT INTO chunks (clip, seq, data) VALUES (?, ?, ?)", row.id, seq, op.body.slice(at, at + CHUNK_BYTES).buffer);
-    // Keep within MAX_ROOM_BYTES, letting the oldest go (the clip just added
-    // always stays).
-    const dropped: number[] = [];
-    for (;;) {
-      const { n, bytes } = this.sql.exec<{ n: number; bytes: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM clips").one();
-      if (n <= 1 || bytes <= MAX_ROOM_BYTES) break;
-      dropped.push(...this.remove("id = (SELECT MIN(id) FROM clips)"));
-    }
+    const dropped = this.trim(row.id);
     if (dropped.length) this.broadcast({ t: "deleted", ids: dropped });
     this.broadcastRaw(clipFrame(row));
     await this.report();
     await this.touch();
+  }
+
+  // Whether Clipboard as a whole has room for this one to hold `total`
+  // bytes: true, or what to tell the sender.
+  private async reserve(total: number): Promise<true | string> {
+    try {
+      return (await this.budget.reserve(this.meta!.code, total)) || "Clipboard is out of space right now. Try something smaller, or try again later.";
+    } catch {
+      return "Couldn't save that just now. Try again.";
+    }
+  }
+
+  // Keep within the room's limits (MAX_CLIPS, MAX_ROOM_BYTES,
+  // MAX_INLINE_ROOM_BYTES), letting the oldest go; `keep` (the clip just
+  // added or changed) always stays. The ids that went.
+  private trim(keep: number): number[] {
+    const dropped: number[] = [];
+    for (;;) {
+      const { n, bytes, inl } = this.sql
+        .exec<{ n: number; bytes: number; inl: number }>(
+          `SELECT COUNT(*) AS n, COALESCE(SUM(${CLIP_BYTES_SQL}), 0) AS bytes, COALESCE(SUM(CASE WHEN inline = 1 THEN size ELSE 0 END), 0) AS inl FROM clips`,
+        )
+        .one();
+      if (n <= 1) break;
+      if (n > MAX_CLIPS || bytes > MAX_ROOM_BYTES) dropped.push(...this.remove("id = (SELECT MIN(id) FROM clips WHERE id != ?)", keep));
+      else if (inl > MAX_INLINE_ROOM_BYTES) dropped.push(...this.remove("id = (SELECT MIN(id) FROM clips WHERE inline = 1 AND id != ?)", keep));
+      else break;
+    }
+    return dropped;
   }
 
   // A clip changed (its title, a file's name, or a text's or picture's
@@ -297,8 +336,11 @@ export class Room extends DurableObject<Env> {
     if (!row) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it." });
     if (op.body && !row.inline) return this.send(ws, { t: "error", message: "A file can be renamed, but not changed." });
     const size = op.body ? op.body.byteLength : row.size;
-    if (size > row.size && !(await this.budget.reserve(this.meta!.code, this.totalBytes() - row.size + size)))
-      return this.send(ws, { t: "error", message: "Clipboard is out of space right now. Try again later." });
+    const grows = size - row.size + (op.meta.length - row.meta.length);
+    if (grows > 0) {
+      const room = await this.reserve(this.totalBytes() + grows);
+      if (room !== true) return this.send(ws, { t: "error", message: room });
+    }
     const updated = this.sql
       .exec<Row>(
         "UPDATE clips SET meta = ?, data = COALESCE(?, data), size = ? WHERE id = ? RETURNING *",
@@ -307,21 +349,25 @@ export class Room extends DurableObject<Env> {
         size,
         op.id,
       )
-      .one();
+      .toArray()[0];
+    if (!updated) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it." }); // while this waited
+    const dropped = this.trim(op.id);
+    if (dropped.length) this.broadcast({ t: "deleted", ids: dropped });
     this.broadcastRaw(clipFrame(updated));
-    if (size !== row.size) await this.report();
+    await this.report();
     await this.touch();
   }
 
   // Delete the clips matching `where`, with their files' rows; their ids.
   private remove(where: string, ...params: (string | number)[]): number[] {
     const ids = this.sql.exec<{ id: number }>(`DELETE FROM clips WHERE ${where} RETURNING id`, ...params).toArray().map((r) => r.id);
-    if (ids.length) this.sql.exec("DELETE FROM chunks WHERE clip NOT IN (SELECT id FROM clips)");
+    for (const id of ids) this.sql.exec("DELETE FROM chunks WHERE clip = ?", id);
     return ids;
   }
 
+  // All the room takes: every clip (body, details, sender) and the room.
   private totalBytes(): number {
-    return this.sql.exec<{ n: number }>("SELECT COALESCE(SUM(size), 0) AS n FROM clips").one().n;
+    return ROOM_OVERHEAD + this.sql.exec<{ n: number }>(`SELECT COALESCE(SUM(${CLIP_BYTES_SQL}), 0) AS n FROM clips`).one().n;
   }
 
   // Tell the budget what this room holds now.

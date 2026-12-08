@@ -24,6 +24,7 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   CREATE_LIMIT?: RateLimit;
   OPEN_LIMIT?: RateLimit;
+  DOWNLOAD_LIMIT?: RateLimit;
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -137,7 +138,9 @@ export default {
       if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) return json({ error: "origin not allowed" }, 403);
       const h = cors(origin!);
       if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { Allow: "GET", ...h });
-      if (!(await within(env.OPEN_LIMIT, request))) return json({ error: "Too many tries - wait a minute." }, 429, { "Retry-After": "60", ...h });
+      // Downloads have their own limit, so an export of many files doesn't
+      // stop devices on the same network opening rooms.
+      if (!(await within(env.DOWNLOAD_LIMIT, request))) return json({ error: "Too many downloads - wait a minute." }, 429, { "Retry-After": "60", ...h });
       const id = roomId(file[1]);
       if (!id) return json({ error: "no such room" }, 404, h);
       const res = await env.ROOMS.getByName(id).fetch(new Request(`https://room/files/${file[2]}`));
