@@ -6,6 +6,7 @@ Paste on one device, see it on the other. Open a room, join it on your other dev
 - **Files.** Any file up to 20 MB. Pictures show in the room; anything else shows as a card with its name and size, and each device downloads it when someone taps **Download**.
 - **Full-size photos.** A picture too big to show as it is (over about 1 MB) is shown as a smaller copy, and the original goes along too: **Full size** downloads it exactly as sent (up to 20 MB). Deleting the picture deletes both.
 - **Edit** changes a text clip or gives any clip a title, right on its card; a file can be renamed. **Delete** asks for a second tap. Each clip shows how long ago it came and the time, to the minute.
+- **Export** (the arrow by Clips) saves everything, decrypted, to your device: a zip of every file and picture (full size where the room has the original) with "Text clips.txt" holding the text clips. A room with only text asks: one .txt, or a zip with a file per clip.
 - **Name the room** (tap "Name" by the code): everyone in it sees the name, encrypted like the clips.
 - **Copy** puts a clip on this device's clipboard (images as PNG). **Save** downloads an image; a clip that's just a link gets **Open**; tap an image to see it full size. **Clear all** deletes every clip in the room, for everyone.
 - **Who's here.** Each device has a name (guessed from the device, changed at the foot of the page). The room shows which other devices have it open, and each clip who sent it.

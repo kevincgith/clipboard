@@ -242,6 +242,8 @@
   .listhead { display: flex; align-items: center; gap: 14px; font-size: var(--fs-sm); margin: 22px 2px 10px; min-height: 28px; }
   .listhead h2 { margin: 0; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .listhead .count { color: var(--faint); font-weight: 600; margin-left: 4px; }
+  @media (max-width: 360px) { .listhead { gap: 6px; } #clearBtn { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
+  .listhead #exportBtn.busy { width: auto; gap: 6px; padding: 0 10px; font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 
   .clips { display: flex; flex-direction: column; gap: 10px; }
   .clip { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 10px 10px 12px 14px; border: 1px solid transparent; transition: border-color .8s, background-color .8s; }
@@ -482,6 +484,7 @@
     <div class="listhead" id="listHead">
       <h2>Clips<span class="count" id="clipCount"></span></h2>
       <span class="grow"></span>
+      <button class="icon" id="exportBtn" type="button" title="Export every clip (decrypted) to this device" aria-label="Export every clip"></button>
       <button class="icon" id="viewBtn" type="button"></button>
       <button class="danger small" id="clearBtn" type="button" title="Delete every clip, for everyone in the room"></button>
     </div>
@@ -502,7 +505,7 @@
 <div class="toast" id="toast" role="status"></div>
 <dialog id="ask">
   <p id="askText"></p>
-  <div class="row"><button class="ghost" id="askNo" type="button">Cancel</button><button class="btn" id="askOk" type="button">OK</button></div>
+  <div class="row"><button class="ghost" id="askNo" type="button">Cancel</button><button class="ghost" id="askAlt" type="button" hidden></button><button class="btn" id="askOk" type="button">OK</button></div>
 </dialog>
 <dialog id="help" class="help" aria-labelledby="helpTitle">
   <h2 id="helpTitle">How it works</h2>
@@ -605,6 +608,7 @@
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    export: '<path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/><path d="M12 15V4M8 8l4-4 4 4"/>',
     open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     back: '<path d="M15 5l-7 7 7 7"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
@@ -647,15 +651,19 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove("show"), Math.max(2400, msg.length * 60));
   }
-  // The page's own confirm: resolves true or false.
-  function ask(text, okLabel = "OK", destructive = false) {
+  // The page's own confirm: resolves true or false (or "alt", for a
+  // second choice `altLabel`, when there is one).
+  function ask(text, okLabel = "OK", destructive = false, altLabel = "") {
     const dlg = $("ask");
     $("askText").textContent = text;
     $("askOk").textContent = okLabel;
     $("askOk").classList.toggle("destructive", destructive);
+    $("askAlt").textContent = altLabel;
+    $("askAlt").hidden = !altLabel;
     return new Promise(resolve => {
-      const done = v => { dlg.close(); $("askOk").onclick = $("askNo").onclick = dlg.oncancel = null; resolve(v); };
+      const done = v => { dlg.close(); $("askOk").onclick = $("askNo").onclick = $("askAlt").onclick = dlg.oncancel = null; resolve(v); };
       $("askOk").onclick = () => done(true);
+      $("askAlt").onclick = () => done("alt");
       $("askNo").onclick = () => done(false);
       dlg.oncancel = e => { e.preventDefault(); done(false); };
       dlg.showModal();
@@ -1403,46 +1411,171 @@
   // ---------- downloading a file ----------
   // Fetched (the server only answers this page), decrypted here, then handed
   // to the browser to save under its own name.
+  // A file clip's bytes, decrypted. `progress(bytes so far)`. The server
+  // lets a network fetch only so many a minute: past that, `wait()` is
+  // told and it tries again after the minute (for an export of many).
+  async function fetchFile(r, c, progress = () => {}, wait = null) {
+    let res;
+    for (let tries = 0; ; tries++) {
+      res = await fetch(`${API}/rooms/${r.id}/files/${c.id}`);
+      if (res.status !== 429 || !wait || tries >= 5) break;
+      await wait(Number(res.headers.get("Retry-After")) || 60);
+    }
+    if (res.status === 404) throw new Error("That file is gone: it was deleted, or (over 5 MB) it's over 7 days old.");
+    if (res.status === 429) throw new Error("Too many downloads at once. Wait a minute and try again.");
+    if (!res.ok || !res.body) throw new Error("Couldn't download it. Try again.");
+    const reader = res.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.byteLength;
+      progress(got);
+    }
+    if (got !== c.stored) throw new Error("The download was cut short. Try again.");
+    const sealed = new Uint8Array(got);
+    let at = 0;
+    for (const p of parts) { sealed.set(p, at); at += p.byteLength; }
+    try { return await unseal(r, sealed); } catch { throw new Error("That file couldn't be decrypted."); }
+  }
+  // Handed to the browser to save. Always as plain bytes, whatever type
+  // the sender gave: a browser that opened the file instead of saving it
+  // (ignoring `download`) must not run a sent HTML or SVG file as part of
+  // this site. The name's extension still tells the device what it is.
+  function saveFile(data, name) {
+    const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: "application/octet-stream" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
   async function downloadFile(c, btn, idle = "Download") {
     const label = pct => iconLabel(btn, "download", pct == null ? idle : `${pct}%`);
     btn.disabled = true;
     label(0);
     try {
-      const r = room;
-      const res = await fetch(`${API}/rooms/${r.id}/files/${c.id}`);
-      if (res.status === 404) throw new Error("That file is gone: it was deleted, or (over 5 MB) it's over 7 days old.");
-      if (!res.ok || !res.body) throw new Error("Couldn't download it. Try again.");
-      const reader = res.body.getReader(), parts = [];
-      let got = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        parts.push(value);
-        got += value.byteLength;
-        label(Math.min(99, Math.round(100 * got / c.stored)));
-      }
-      if (got !== c.stored) throw new Error("The download was cut short. Try again.");
-      const sealed = new Uint8Array(got);
-      let at = 0;
-      for (const p of parts) { sealed.set(p, at); at += p.byteLength; }
-      let bytes;
-      try { bytes = await unseal(r, sealed); } catch { throw new Error("That file couldn't be decrypted."); }
-      // Always as plain bytes, whatever type the sender gave: a browser that
-      // opened the file instead of saving it (ignoring `download`) must not
-      // run a sent HTML or SVG file as part of this site. The name's
-      // extension still tells the device what it is.
-      const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-      const a = Object.assign(document.createElement("a"), { href: url, download: c.name });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      saveFile(await fetchFile(room, c, got => label(Math.min(99, Math.round(100 * got / c.stored)))), c.name);
     } catch (e) {
       toast(e instanceof Error && e.message && !/fetch/i.test(e.message) ? e.message : "Couldn't download it. Check your connection.");
     } finally {
       btn.disabled = false;
       label(null);
     }
+  }
+  // ---------- exporting ----------
+  // Everything in the room, decrypted, saved on this device. With files or
+  // pictures: one zip of them all (pictures at full size where the room
+  // has the original), and "Text clips.txt" with every text clip, oldest
+  // first. Text only: one .txt, or a zip with a file for each clip.
+  let exporting = false;
+  async function exportRoom() {
+    const r = room;
+    if (!r?.key || exporting) return;
+    const all = [...r.clips.values()].sort((a, b) => a.id - b.id);
+    const texts = all.filter(c => c.kind === "text"), pics = all.filter(c => c.kind === "image");
+    const files = all.filter(c => c.kind === "file" && !c.original);
+    if (!all.length) return toast("There's nothing to export.");
+    const base = cleanFileName(`${r.title || fmtCode(r.code)} ${dayStamp(new Date())}`);
+    const names = new Set(), unique = name => { // safe on any computer, and "name (2).ext" for a name already used
+      const n = name.replace(/[\\/:*?"<>|]/g, "-").replace(/^[\s.]+|[\s.]+$/g, "") || "clip";
+      let out = n, i = 1;
+      const dot = n.lastIndexOf("."), stem = dot > 0 ? n.slice(0, dot) : n, ext = dot > 0 ? n.slice(dot) : "";
+      while (names.has(out.toLowerCase())) out = `${stem} (${++i})${ext}`;
+      names.add(out.toLowerCase());
+      return out;
+    };
+    if (!pics.length && !files.length) {
+      const n = texts.length, how = await ask(`Export ${n} text clip${n === 1 ? "" : "s"} as one text file, or as a zip with a file for each?`, "Text file", false, "Zip");
+      if (!how) return;
+      if (how === true) return saveFile(te.encode(textExport(r, texts, [])), base + ".txt");
+      return saveFile(makeZip(texts.map(c => ({ name: unique(textName(c)), bytes: te.encode(c.text), at: c.at }))), base + ".zip");
+    }
+    exporting = true;
+    render();
+    const btn = $("exportBtn"), entries = [], missing = [];
+    const total = pics.length + files.length;
+    let done = 0;
+    const say = msg => toast(msg);
+    const progress = n => { btn.classList.add("busy"); iconLabel(btn, "export", `${n}/${total}`); };
+    progress(0);
+    const wait = s => { say(`Waiting ${s}s: the server allows so many downloads a minute...`); return new Promise(go => setTimeout(go, s * 1000)); };
+    try {
+      say(`Exporting ${total} file${total === 1 ? "" : "s"}...`);
+      for (const c of pics) {
+        const o = originalOf(c);
+        let bytes = null, name = imageName(c);
+        if (o && !o.expired) {
+          try {
+            bytes = await fetchFile(r, o, undefined, wait);
+            const ext = o.name.match(/\.[A-Za-z0-9]{1,8}$/)?.[0];
+            if (ext) name = name.replace(/\.[A-Za-z0-9]{1,8}$/, "") + ext;
+          } catch { bytes = null; }
+        }
+        if (!bytes && c.blob) bytes = await blobBytes(c.blob);
+        if (bytes) entries.push({ name: unique(name), bytes, at: c.at }); else missing.push(name);
+        progress(++done);
+      }
+      for (const c of files) {
+        if (c.expired) { missing.push(`${c.name} (deleted after 7 days)`); progress(++done); continue; }
+        try { entries.push({ name: unique(c.name), bytes: await fetchFile(r, c, undefined, wait), at: c.at }); }
+        catch (e) { missing.push(`${c.name} (${e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "couldn't be downloaded"})`); }
+        progress(++done);
+      }
+      if (room !== r) return;
+      if (texts.length || missing.length) entries.push({ name: unique("Text clips.txt"), bytes: te.encode(textExport(r, texts, missing)), at: Date.now() });
+      saveFile(makeZip(entries), base + ".zip");
+      say(missing.length ? `Exported, except ${missing.length} (listed in Text clips.txt).` : "Exported.");
+    } catch {
+      toast("Couldn't export. Try again.");
+    } finally {
+      exporting = false;
+      btn.classList.remove("busy");
+      iconLabel(btn, "export");
+      if (room) render();
+    }
+  }
+  const dayStamp = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  // A text clip's own file: its title, or its first words.
+  const textName = c => (cleanFileName(c.title || c.text.trim().split("\n")[0].slice(0, 40)).replace(/\.+$/, "") || "Text") + ".txt";
+  // Every text clip in one file, oldest first: each with its title, who
+  // sent it and when.
+  function textExport(r, texts, missing) {
+    const line = "-".repeat(40), out = [`${r.title || "Clipboard room"} (${fmtCode(r.code)})`, `Exported ${fullTime(Date.now())}: ${texts.length} text clip${texts.length === 1 ? "" : "s"}, oldest first.`, ""];
+    for (const c of texts) out.push(line, [c.title, r.mine.has(c.from) ? `${c.by} (this device)` : c.by, fullTime(c.at)].filter(Boolean).join(" · "), line, c.text, "");
+    if (missing.length) out.push(line, "Not included:", ...missing.map(m => "- " + m), "");
+    return out.join("\n");
+  }
+  // A zip of `entries` [{name, bytes, at}], stored as they are (most files
+  // are compressed already), names in UTF-8.
+  const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function makeZip(entries) {
+    const parts = [], central = [];
+    let offset = 0, centralSize = 0;
+    for (const e of entries) {
+      const name = te.encode(e.name), crc = crc32(e.bytes), size = e.bytes.byteLength, d = new Date(e.at);
+      const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+      const date = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+      const loc = new DataView(new ArrayBuffer(30));
+      loc.setUint32(0, 0x04034b50, true); loc.setUint16(4, 20, true); loc.setUint16(6, 0x0800, true); loc.setUint16(8, 0, true);
+      loc.setUint16(10, time, true); loc.setUint16(12, date, true); loc.setUint32(14, crc, true); loc.setUint32(18, size, true);
+      loc.setUint32(22, size, true); loc.setUint16(26, name.length, true); loc.setUint16(28, 0, true);
+      parts.push(loc, name, e.bytes);
+      const cen = new DataView(new ArrayBuffer(46));
+      cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x0800, true);
+      cen.setUint16(10, 0, true); cen.setUint16(12, time, true); cen.setUint16(14, date, true); cen.setUint32(16, crc, true);
+      cen.setUint32(20, size, true); cen.setUint32(24, size, true); cen.setUint16(28, name.length, true);
+      cen.setUint32(42, offset, true);
+      central.push(cen, name);
+      offset += 30 + name.length + size;
+      centralSize += 46 + name.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+    end.setUint32(12, centralSize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end], { type: "application/octet-stream" });
   }
   const fileType = c => { const ext = c.name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1]; return ext ? ext.toUpperCase() + " file" : "File"; };
 
@@ -1977,6 +2110,7 @@
     $("listHead").hidden = gone || (!want.length && r.status !== "live");
     $("clipCount").textContent = shown.length ? String(shown.length) : "";
     $("clearBtn").disabled = !r.clips.size;
+    $("exportBtn").disabled = !r.clips.size || exporting;
 
     // empty, or gone
     const showEmpty = gone || (!want.length && r.status === "live");
@@ -1999,6 +2133,8 @@
   $("copyCodeIcon").replaceWith(icon("copy"));
   iconLabel($("sendBtn"), "send", "Send");
   iconLabel($("clearBtn"), "trash", "Clear all");
+  $("exportBtn").append(icon("export"));
+  $("exportBtn").onclick = exportRoom;
   iconLabel($("pasteBtn"), "paste", "Paste");
   iconLabel($("attachBtn"), "attach", "Attach");
   iconLabel($("sealed"), "lock", "End-to-end encrypted");
