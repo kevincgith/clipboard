@@ -349,6 +349,7 @@
   .clip .editor input[type=text] { height: var(--h-sm); font-weight: 600; }
   .clip .editor textarea { height: auto; min-height: 5em; max-height: 50vh; padding: 9px 12px; resize: vertical; line-height: 1.45; font-size: var(--fs-md); }
   .clip .editor .row { display: flex; justify-content: flex-end; gap: 6px; }
+  .clip .editor .changed { margin: 0; font-size: var(--fs-xs); color: var(--wait); }
   .clips .clip.editing .acts, .clips .clip.editing .foot, .clips .clip.editing .more, .clips .clip.editing:not(.k-image) .body { display: none; }
   .clip.editing.k-image .body { margin-top: 8px; }
   .grid .clip.editing { padding-bottom: 12px; }
@@ -904,7 +905,7 @@
     if (room) closeRoom();
     const mine = store.get(MINE_KEY + code, []);
     const r = room = { code, title: recentRooms().find(x => x.code === code)?.name || "", key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
-      mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(), queued: new Set(), sentFiles: new Map(),
+      mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(), queued: new Set(), jobs: 0, sentFiles: new Map(),
       inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0 };
     rememberRoom(code);
     clipEls.clear();
@@ -925,6 +926,7 @@
     if (!room) return;
     const r = room;
     room = null;
+    window.dispatchEvent(new Event("roomclosed")); // (a name being typed for it is dropped)
     for (const c of r.clips.values()) forgetUrl(c);
     for (const op of r.outbox.values()) forgetUrl(op.preview);
     clearTimeout(r.retryTimer);
@@ -1025,7 +1027,14 @@
         const fresh = !r.clips.has(c.id) && !r.syncing && r.status === "live";
         const old = r.clips.get(c.id);
         if (old && old.sealed === c.sealed && old.stored === c.stored) { forgetUrl(c); c.url = old.url; c.blob = old.blob; } // already showing it
-        else if (old) { forgetUrl(old); clipEls.get("c" + c.id)?.remove(); clipEls.delete("c" + c.id); } // changed: drawn again
+        else if (old) { // changed: drawn again (one being edited here: when its editor closes)
+          const card = clipEls.get("c" + c.id);
+          if (card?.classList.contains("editing") && !card.classList.contains("saving")) {
+            card.classList.add("stale");
+            card.staleClips = [...(card.staleClips || []), old];
+            card.querySelector(".editor .changed")?.removeAttribute("hidden");
+          } else { forgetUrl(old); card?.remove(); clipEls.delete("c" + c.id); }
+        }
         r.clips.set(c.id, c);
         r.syncing?.delete(c.id);
         if (c.nonce) settle(r, c.nonce);
@@ -1175,11 +1184,19 @@
   function enqueue(make) {
     const r = room;
     if (!r?.key) return;
+    r.jobs++;
     const go = async () => {
-      let items;
-      try { items = await make(); }
-      catch (e) { return toast(e && e.message ? e.message : "That couldn't be sent."); }
+      try {
+        if (room !== r) return; // left the room: nothing more to read or seal
+        let items;
+        try { items = await make(); }
+        catch (e) { return toast(e && e.message ? e.message : "That couldn't be sent."); }
+        await sendItems(items);
+      } finally { r.jobs--; }
+    };
+    const sendItems = async items => {
       for (const it of items) {
+        if (room !== r) return;
         const frame = joinFrame({ t: "clip", nonce: it.nonce, meta: await sealText(r, JSON.stringify(it.meta)), inline: it.inline }, await seal(r, it.bytes));
         await pace(r);
         r.queued.delete(it.nonce);
@@ -1205,7 +1222,7 @@
   const fingerprint = async bytes => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(b => b.toString(16).padStart(2, "0")).join("");
   const stillThere = (r, n) => r.queued.has(n) || r.outbox.has(n) || [...r.clips.values()].some(c => c.nonce === n);
   async function notSentYet(r, bytes, name) {
-    const key = await fingerprint(bytes), n = r.sentFiles.get(key);
+    const key = name + "\n" + await fingerprint(bytes), n = r.sentFiles.get(key); // same name and same contents
     if (n && stillThere(r, n)) { toast(name ? `"${name}" is already in the room.` : "That's already in the room."); return null; }
     return key;
   }
@@ -1339,8 +1356,12 @@
     if (!room || $("ask").open || room.status === "gone") return;
     const dt = e.clipboardData;
     if (!dt) return;
+    // Into a text box, text goes in the box (copied cells, from Excel or
+    // Numbers, come with a picture of them too: that's not what's meant).
+    const inBox = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    if (inBox && dt.getData("text/plain")) return;
     if (dt.files.length) { e.preventDefault(); sendFiles(dt.files); return; }
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (inBox) return;
     const text = dt.getData("text/plain");
     if (!text) return;
     e.preventDefault();
@@ -1456,12 +1477,12 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
-  async function downloadFile(c, btn, idle = "Download") {
+  async function downloadFile(c, btn, idle = "Download", name = c.name) {
     const label = pct => iconLabel(btn, "download", pct == null ? idle : `${pct}%`);
     btn.disabled = true;
     label(0);
     try {
-      saveFile(await fetchFile(room, c, got => label(Math.min(99, Math.round(100 * got / c.stored)))), c.name);
+      saveFile(await fetchFile(room, c, got => label(Math.min(99, Math.round(100 * got / c.stored)))), name);
     } catch (e) {
       toast(e instanceof Error && e.message && !/fetch/i.test(e.message) ? e.message : "Couldn't download it. Check your connection.");
     } finally {
@@ -1509,13 +1530,13 @@
     try {
       say(`Exporting ${total} file${total === 1 ? "" : "s"}...`);
       for (const c of pics) {
+        if (room !== r) return; // left the room: stop
         const o = originalOf(c);
         let bytes = null, name = imageName(c);
         if (o && !o.expired) {
           try {
             bytes = await fetchFile(r, o, undefined, wait);
-            const ext = o.name.match(/\.[A-Za-z0-9]{1,8}$/)?.[0];
-            if (ext) name = name.replace(/\.[A-Za-z0-9]{1,8}$/, "") + ext;
+            name = originalName(c, o);
           } catch { bytes = null; }
         }
         if (!bytes && c.blob) bytes = await blobBytes(c.blob);
@@ -1523,6 +1544,7 @@
         progress(++done);
       }
       for (const c of files) {
+        if (room !== r) return;
         if (c.expired) { missing.push(`${c.name} (deleted after 7 days)`); progress(++done); continue; }
         try { entries.push({ name: unique(c.name), bytes: await fetchFile(r, c, undefined, wait), at: c.at }); }
         catch (e) { missing.push(`${c.name} (${e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "couldn't be downloaded"})`); }
@@ -1659,7 +1681,16 @@
   const looksLikeCode = s => /\n[ \t]+\S/.test(s) || (s.includes("\n") && /[{};]\s*$/m.test(s)) || /^\s*(\$ |#!|<\?|<\/?[a-z][\w-]*[\s>]|SELECT |import |def |function |(sudo|ssh|scp|git|npm|npx|pnpm|yarn|cd|ls|curl|wget|brew|docker|kubectl|python3?|pip3?|cargo) \S)/i.test(s) || (!/\s/.test(s.trim()) && s.trim().length > 32 && !httpUrl(s));
 
   // The full-size original a picture links to, if it's in the room.
-  const originalOf = c => c.original && room ? [...room.clips.values()].find(o => o.kind === "file" && o.nonce === c.original) || null : null;
+  // Only a hidden picture file sent just before it by the same device: so
+  // nobody else's picture can point its Full size (or its delete) at some
+  // other file.
+  const originalOf = c => c.original && room ? [...room.clips.values()].find(o => o.kind === "file" && o.original && o.nonce === c.original
+    && o.from === c.from && o.id < c.id && o.mime.startsWith("image/")) || null : null;
+  // A picture's extension, from its type (never from a name someone chose).
+  const imageExt = mime => (String(mime).split("/")[1] || "").replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 8).toLowerCase() || "jpg";
+  // The full-size original's name when saved: the picture's, with the
+  // original's own type.
+  const originalName = (c, o) => imageName(c).replace(/\.[a-z0-9]+$/, "") + "." + imageExt(o.mime);
 
   // A clip's card: its top (title, who, when), what it is, and along the
   // bottom its size and its buttons.
@@ -1795,7 +1826,7 @@
       full.type = "button";
       full.title = `Download the original (${fmtBytes(orig.size)})`;
       iconLabel(full, "download", "Full size");
-      full.onclick = () => downloadFile(originalOf(c) || orig, full, "Full size");
+      full.onclick = () => { const o = originalOf(c) || orig; downloadFile(o, full, "Full size", originalName(c, o)); };
       acts.append(full);
     }
     if (c.kind === "file") {
@@ -1846,8 +1877,8 @@
   // A picture's name when saved: the one it was sent with, or one made from
   // its title or when it was sent.
   function imageName(c) {
-    const ext = c.mime.split("/")[1].replace("jpeg", "jpg");
-    if (c.name) return /\.[A-Za-z0-9]{1,8}$/.test(c.name) ? c.name : `${c.name}.${ext}`;
+    const ext = imageExt(c.mime);
+    if (c.name) return `${c.name.replace(/\.[A-Za-z0-9]{1,8}$/, "").replace(/\.+$/, "") || "image"}.${ext}`;
     const d = new Date(c.at), p = n => String(n).padStart(2, "0");
     const stem = cleanFileName(c.title).replace(/\.+$/, "") || `image ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
     return `${stem}.${ext}`;
@@ -1882,12 +1913,25 @@
       area.setAttribute("aria-label", "Text");
       form.append(area);
     }
+    const changed = el("p", "changed", "Changed on another device meanwhile. Save keeps what you changed here; Cancel shows theirs.");
+    changed.hidden = true;
+    form.append(changed);
     const row = el("div", "row"), no = el("button", "ghost small", "Cancel"), ok = el("button", "btn small", "Save");
     no.type = "button";
     ok.type = "submit";
     row.append(no, ok);
     form.append(row);
-    const done = () => { form.remove(); card.classList.remove("editing"); if (!wasOpen) card.classList.remove("open"); };
+    const done = () => {
+      form.remove();
+      card.classList.remove("editing", "saving");
+      if (!wasOpen) card.classList.remove("open");
+      if (card.classList.contains("stale")) { // changed meanwhile: drawn again now, as it is
+        for (const o of card.staleClips || []) forgetUrl(o);
+        card.remove();
+        clipEls.delete("c" + c.id);
+        render();
+      }
+    };
     no.onclick = done;
     form.onkeydown = e => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
@@ -1895,15 +1939,22 @@
     };
     form.onsubmit = async e => {
       e.preventDefault();
-      const res = await saveEdit(c, name.value, area ? area.value : null);
+      // As it is now (if another device changed it meanwhile): only what was
+      // changed here is changed.
+      const cur = room?.clips.get(c.id) || c;
+      const nameValue = name.value === name0 ? (file ? cur.name : cur.title) : name.value;
+      const textValue = area ? (area.value === text0 ? cur.text : area.value) : null;
+      const res = await saveEdit(cur, nameValue, textValue);
       if (res === "same") done();
       else if (res === "sent") { // until the room sends it back and the card is drawn again
+        card.classList.add("saving");
         ok.disabled = no.disabled = name.disabled = true;
         if (area) area.disabled = true;
         ok.textContent = "Saving...";
         setTimeout(() => { if (form.isConnected) done(); }, 8000);
       }
     };
+    const name0 = name.value, text0 = area ? area.value : null;
     card.classList.add("editing", "open");
     card.querySelector(".meta").after(form);
     (area || name).focus();
@@ -1983,6 +2034,7 @@
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endRoomRename(false); }
   });
   $("roomNameInput").addEventListener("blur", () => endRoomRename(true));
+  addEventListener("roomclosed", () => { renamingRoom = false; $("roomNameInput").hidden = true; });
 
   // How the clips are laid out: a grid of small cards, or a list of whole
   // clips. Kept on this device.
@@ -2106,7 +2158,11 @@
     for (const op of [...r.outbox.values()].reverse()) if (!op.preview?.original) want.push(["p" + op.nonce, { ...op.preview }, true]);
     for (const c of shown.sort((a, b) => b.id - a.id)) want.push(["c" + c.id, c, false]);
     const keep = new Set(want.map(w => w[0]));
-    for (const [k, e] of clipEls) if (!keep.has(k)) { e.remove(); clipEls.delete(k); }
+    for (const [k, e] of clipEls) if (!keep.has(k)) {
+      if (e.classList.contains("editing") && !e.classList.contains("saving")) toast("The clip you were editing was deleted on another device.");
+      e.remove();
+      clipEls.delete(k);
+    }
     let prev = null;
     for (const [k, c, pending] of want) {
       let e = clipEls.get(k);
@@ -2177,8 +2233,17 @@
   window.addEventListener("hashchange", route);
   window.addEventListener("popstate", route);
 
-  $("brand").onclick = e => { e.preventDefault(); go(null); };
-  $("backBtn").onclick = () => go(null);
+  // Leaving while clips are still on their way: they'd never go, so ask.
+  // (Closing the page asks too, the browser's way.)
+  const unsent = r => r ? r.outbox.size + r.jobs : 0;
+  async function leave() {
+    const n = unsent(room);
+    if (n && !(await ask(`${n === 1 ? "A clip hasn't" : `${n} clips haven't`} finished sending. Leave anyway? ${n === 1 ? "It" : "They"} won't be sent.`, "Leave", true))) return;
+    go(null);
+  }
+  addEventListener("beforeunload", e => { if (unsent(room)) { e.preventDefault(); e.returnValue = ""; } });
+  $("brand").onclick = e => { e.preventDefault(); leave(); };
+  $("backBtn").onclick = leave;
   $("newRoom").onclick = async () => {
     if (location.protocol === "file:") return toast(`Rooms need the website: open ${SITE} instead of the file.`);
     const b = $("newRoom");
