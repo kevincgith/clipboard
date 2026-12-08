@@ -2,10 +2,11 @@
 
 Paste on one device, see it on the other. Open a room, join it on your other device with its 10-character code (or the link), and anything you paste shows up on every device in the room straight away. Everything is end-to-end encrypted.
 
-- **Paste anywhere** on the page (⌘V / Ctrl+V) and it's sent at once: text, an image or a file. Text pasted into the box waits for **Send** (⌘Enter / Ctrl+Enter), so you can edit it first. **Paste** reads your clipboard and sends it (the browser may ask first); on a phone that's the one-tap way. **Attach** picks a photo or any file, and files can be dragged onto the page.
+- **Paste anywhere** on the page (⌘V / Ctrl+V) and it's sent at once: text, an image or a file. Text pasted into the box waits for **Send** (⌘Enter / Ctrl+Enter), so you can edit it first. **Paste** reads your clipboard and sends it (the browser may ask first); on a phone that's the one-tap way. **Attach** picks photos or files, and files can be dragged onto the page, several at once (each its own clip).
 - **Files.** Any file up to 20 MB. Pictures show in the room; anything else shows as a card with its name and size, and each device downloads it when someone taps **Download**.
 - **Full-size photos.** A picture too big to show as it is (over about 1 MB) is shown as a smaller copy, and the original goes along too: **Full size** downloads it exactly as sent (up to 20 MB). Deleting the picture deletes both.
-- **Edit** changes a text clip or gives any clip a title; a file can be renamed. Deleting a clip asks first.
+- **Edit** changes a text clip or gives any clip a title, right on its card; a file can be renamed. **Delete** asks for a second tap. Each clip shows how long ago it came and the time, to the minute.
+- **Name the room** (tap "Name" by the code): everyone in it sees the name, encrypted like the clips.
 - **Copy** puts a clip on this device's clipboard (images as PNG). **Save** downloads an image; a clip that's just a link gets **Open**; tap an image to see it full size. **Clear all** deletes every clip in the room, for everyone.
 - **Who's here.** Each device has a name (guessed from the device, changed at the foot of the page). The room shows which other devices have it open, and each clip who sent it.
 - **Reconnects by itself.** A clip sent while the connection is down waits and goes when it's back, once.

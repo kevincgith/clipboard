@@ -185,15 +185,29 @@
   .recent li:first-child { border-top: 0; }
   .recent .open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 6px 0; background: none; border: 0; cursor: pointer; text-align: left; }
   .recent .code { font-family: var(--mono); font-weight: 700; letter-spacing: .1em; font-size: var(--fs-md); }
+  .recent .rname { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+  .recent .code, .recent .when { white-space: nowrap; }
+  .recent .rname b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recent .rname .sub { display: flex; align-items: baseline; gap: 10px; min-width: 0; overflow: hidden; }
+  .recent .rname .code { font-size: var(--fs-xs); color: var(--muted); letter-spacing: .08em; }
+  .recent .rname .when { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; }
   .recent .when { color: var(--muted); font-size: var(--fs-sm); }
 
   /* ---------- room ---------- */
   .roomcard { padding: 12px 14px; }
   .roomhead { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
-  .codebtn { display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); background: none; border: 0; padding: 0; cursor: pointer; border-radius: var(--r-sm); }
+  .roomname { order: 2; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 28px; padding: 0 10px;
+    border: 0; border-radius: var(--r-pill); background: var(--bg); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+  .roomname svg.i { width: 13px; height: 13px; flex: none; }
+  .roomname #roomName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .roomname.named { order: 0; flex-basis: 100%; justify-content: flex-start; padding: 0; min-height: 0; background: none; color: var(--text); font-size: var(--fs-lg); font-weight: 700; letter-spacing: -.01em; }
+  .roomname.named svg.i { color: var(--faint); opacity: .8; }
+  @media (hover: hover) { .roomname:hover { color: var(--text); } .roomname:not(.named):hover { background: var(--border); } }
+  .codebtn { order: 1; display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); background: none; border: 0; padding: 0; cursor: pointer; border-radius: var(--r-sm); }
   .codebtn svg.i { width: 14px; height: 14px; color: var(--faint); }
   .codebtn .code { font-family: var(--mono); font-size: 1.25rem; font-weight: 700; letter-spacing: .1em; white-space: nowrap; }
-  .who { flex: 1 1 160px; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .roomhead #inviteBtn { order: 3; margin-left: auto; } /* beside the code; the devices under them */
+  .who { order: 4; flex: 1 1 100%; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; background: var(--bg); color: var(--muted); white-space: nowrap; }
   .pill.on { background: var(--hit-soft); color: var(--hit); }
   .pill.wait { background: var(--wait-soft); color: var(--wait); }
@@ -219,6 +233,10 @@
   .composer .bar { display: flex; align-items: center; gap: 4px; margin-top: 10px; }
   .composer .bar .icon { width: auto; padding: 0 10px; gap: 6px; font-size: var(--fs-sm); font-weight: 600; }
   .composer .bar .hint { margin-right: 8px; font-size: var(--fs-xs); color: var(--faint); }
+  /* The narrowest phones: the top bar's buttons closer together, and the
+     name beside the icon smaller, so the theme switch stays on screen. */
+  @media (max-width: 360px) { .top { gap: 4px; } .brand { gap: 7px; font-size: var(--fs-md); } .brand img { width: 26px; height: 26px; } .top .pill { padding: 0 9px; } }
+  @media (max-width: 360px) { .composer .bar .icon { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
   .tip { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--faint); }
 
   .listhead { display: flex; align-items: center; gap: 14px; font-size: var(--fs-sm); margin: 22px 2px 10px; min-height: 28px; }
@@ -256,21 +274,24 @@
   .clips.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; } /* dense: the cards after an open one fill the row it left */
   @media (min-width: 600px) { .clips.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 6px 10px 54px 12px; }
-  .grid .clip .meta { min-height: 28px; margin-bottom: 2px; min-width: 0; }
-  .grid .clip .meta b, .grid .clip .meta .when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .grid .clip .meta svg.i, .grid .clip .meta .sep { flex: none; }
+  .grid .clip .meta { align-items: flex-start; min-height: 0; margin: 4px 0 6px; min-width: 0; }
+  .grid .clip .mname .by { display: none; }
+  .grid .clip .meta .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grid .clip .acts { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: 0; }
   .grid .clip .acts .copy { order: -1; flex: 1; min-width: 0; padding: 0 8px; margin-right: 4px; }
-  /* Copy as an icon in the grid, to leave room for Edit and the rest. */
-  .grid .clip .acts .cp { flex: none; width: var(--h-sm); padding: 0; gap: 0; font-size: 0; margin-right: auto; }
-  .grid .clip .ctitle { font-size: var(--fs-sm); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Copy is a card's main action in the grid: the widest button along its
+     foot, tinted, with its label when the card has room for it. */
+  .grid .clip { container-type: inline-size; }
+  .grid .clip .acts .copy:not(.full) { flex: 1; min-width: 44px; padding: 0 10px; margin: 0 6px 0 0; background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; overflow: hidden; white-space: nowrap; }
+  .grid .clip .acts .copy.done { background: var(--hit-soft); color: var(--hit); }
+  @container (max-width: 190px) { .grid .clip .acts .copy:not(.full) { padding: 0; gap: 0; font-size: 0; } }
   /* Up to four buttons along a card's foot: a little narrower, so they fit
      on a phone; "edited" only in the list (and on an opened card). */
   .grid .clip .acts { gap: 0; }
-  .grid .clip .acts .icon, .grid .clip .acts .cp { width: 34px; }
+  .grid .clip .acts .icon { width: 34px; }
   .grid .clip:not(.open) .meta .ed { display: none; }
   @media (max-width: 340px) { .clips.grid { grid-template-columns: minmax(0, 1fr); } }
-  .grid .clip.open .ctitle { white-space: normal; }
+  .grid .clip.open .meta .mname { white-space: normal; }
   .grid .clip .acts .full { order: 0; flex: none; width: var(--h-sm); padding: 0; margin: 0; gap: 0; font-size: 0; border-color: transparent; color: var(--muted); }
   .grid .clip.has-orig .acts .save { display: none; }
   .grid .clip .body { flex: 1; min-height: 0; margin: 0; overflow: hidden; border-radius: var(--r-md); }
@@ -303,7 +324,7 @@
   footer.note { margin-top: 26px; font-size: var(--fs-xs); color: var(--muted); }
   footer.note p { margin-bottom: 8px; }
   footer.note .name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  input.name-input { width: 13em; height: var(--h-sm); font-size: var(--fs-sm); }
+  input.name-input { width: auto; flex: 0 1 12em; min-width: 7em; height: var(--h-sm); font-size: var(--fs-sm); } /* shrinks, so the line stays one line on a phone */
 
   /* ---------- toast & dialogs ---------- */
   .toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
@@ -318,13 +339,30 @@
   dialog.help { width: 100%; }
   dialog.help h2 { font-size: var(--fs-lg); letter-spacing: -.01em; margin: 0 0 16px; }
   .more-help { margin: -8px 0 18px; font-size: var(--fs-sm); }
-  dialog.edit { width: 100%; max-width: min(560px, calc(100% - 32px)); }
-  dialog.edit h2 { font-size: var(--fs-lg); margin: 0 0 14px; }
-  .field { display: grid; gap: 6px; margin-bottom: 14px; }
-  .field > span { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
-  .field textarea { height: auto; min-height: 9em; max-height: 50vh; padding: 10px 12px; resize: vertical; line-height: 1.45; }
-  .clip .ctitle { font-weight: 650; margin: 0 4px 6px 0; overflow-wrap: anywhere; }
+  /* Editing on the card: its fields in place of what they change. */
+  .clip .editor { display: grid; gap: 8px; margin: 2px 4px 0 0; }
+  .clip .editor input[type=text] { height: var(--h-sm); font-weight: 600; }
+  .clip .editor textarea { height: auto; min-height: 5em; max-height: 50vh; padding: 9px 12px; resize: vertical; line-height: 1.45; font-size: var(--fs-md); }
+  .clip .editor .row { display: flex; justify-content: flex-end; gap: 6px; }
+  .clips .clip.editing .acts, .clips .clip.editing .foot, .clips .clip.editing .more, .clips .clip.editing:not(.k-image) .body { display: none; }
+  .clip.editing.k-image .body { margin-top: 8px; }
+  .grid .clip.editing { padding-bottom: 12px; }
+  .grid .clip.editing.k-image .body { flex: none; height: 9rem; }
+  .roomnameinput { order: 0; flex-basis: 100%; height: var(--h-sm) !important; font-size: var(--fs-lg); font-weight: 700; }
+  /* A clip's top line: its title (or who sent it), and under it when. */
+  .clip .meta > svg.i { flex: none; align-self: flex-start; margin-top: 2px; }
+  .clip .meta .mtext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+  .clip .meta .mname { overflow-wrap: anywhere; }
+  .clip .meta .mtime { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clip .meta .mtime .lead { display: none; }
+  .clip .meta .sep { margin: 0 4px; }
+  .clip .meta .ctitle { font-weight: 650; }
   .clip .meta .edited { color: var(--faint); }
+  .clips .clip .acts .icon.del.armed { width: auto; gap: 5px; padding: 0 10px; background: var(--warn); color: #fff; font-size: var(--fs-xs); font-weight: 650; white-space: nowrap; animation: arm .15s ease-out; }
+  @keyframes arm { from { transform: scale(.92); } }
+  /* In the grid an armed Delete takes the whole foot, so it can't be missed. */
+  .grid .clip .acts:has(.armed) > :not(.armed) { display: none; }
+  .clips.grid .clip .acts .icon.del.armed { flex: 1; }
   .clip .file.expired { color: var(--muted); }
   .clip .file.expired svg.i { color: var(--faint); }
   .clip .file.expired b { text-decoration: line-through; text-decoration-color: var(--faint); }
@@ -355,9 +393,6 @@
     .card { padding: 16px; }
     .hero { padding: 22px 18px 18px; }
     .hero h1 { font-size: 1.4rem; }
-    /* The code and Invite on one line; who's here and the lock under them. */
-    .who { order: 3; flex-basis: 100%; }
-    #inviteBtn { margin-left: auto; }
     .composer .bar .hint { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -399,6 +434,10 @@
     <!-- One row where there's room: the code, who's here, the lock, Invite. -->
     <div class="card roomcard">
       <div class="roomhead">
+        <!-- The room's name, shared by everyone in it (encrypted like the
+             clips); a small "Name" button until it has one. -->
+        <button class="roomname" id="roomNameBtn" type="button"><span id="roomName"></span><span id="roomNameIcon"></span></button>
+        <input type="text" class="roomnameinput" id="roomNameInput" hidden autocomplete="off" spellcheck="false" placeholder="Name this room" aria-label="Room name (everyone in the room sees it)">
         <button class="codebtn" id="codeBtn" type="button" title="Copy the room code">
           <span class="sr">Room code</span>
           <span class="code" id="roomCode"></span>
@@ -424,7 +463,7 @@
       <div class="bar">
         <button class="icon" id="pasteBtn" type="button" title="Send what's on your clipboard" hidden></button>
         <label class="icon" for="fileInput" id="attachBtn" title="Send a photo or file (up to 20 MB)"></label>
-        <input type="file" id="fileInput" class="file-input">
+        <input type="file" id="fileInput" class="file-input" multiple>
         <span class="grow"></span>
         <span class="hint" id="sendHint"></span>
         <button class="btn" id="sendBtn" type="button" disabled></button>
@@ -514,12 +553,6 @@
   </ul>
   <div class="row"><button class="btn" id="securityOk" type="button">Got it</button></div>
 </dialog>
-<dialog id="edit" class="edit" aria-labelledby="editTitle">
-  <h2 id="editTitle">Edit clip</h2>
-  <label class="field"><span id="editNameLabel">Title (optional)</span><input type="text" id="editName" autocomplete="off" spellcheck="false"></label>
-  <label class="field" id="editTextField"><span>Text</span><textarea id="editText" rows="8" spellcheck="false"></textarea></label>
-  <div class="row"><button class="ghost" id="editNo" type="button">Cancel</button><button class="btn" id="editOk" type="button">Save</button></div>
-</dialog>
 <dialog id="viewer" class="viewer" aria-label="Image"><img id="viewerImg" alt=""></dialog>
 
 <script>
@@ -544,7 +577,7 @@
   // What the server takes (worker/src/model.ts).
   const MAX_TEXT_BYTES = 256 * 1024, MAX_PICTURE_BYTES = 1000000, MAX_FILE_BYTES = 20 * 1024 * 1024;
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-  const MAX_TITLE_CHARS = 100;
+  const MAX_TITLE_CHARS = 100, MAX_ROOM_NAME_CHARS = 60;
   const MAX_IMAGE_SIDE = 2560;
   const FOLD_CHARS = 1000, FOLD_LINES = 10;
   const SITE = "app.kevinlhc.com/clipboard";
@@ -636,6 +669,15 @@
     return `${Math.floor(s / 86400)} d ago`;
   }
   const fullTime = t => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  // When, to the minute: the time today, with the day before that (and the
+  // year, if not this one).
+  function stamp(t) {
+    const d = new Date(t), now = new Date();
+    const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === now.toDateString()) return time;
+    const day = d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
+    return `${day}, ${time}`;
+  }
   function fmtBytes(n) {
     if (n < 1024) return `${n} B`;
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
@@ -786,9 +828,14 @@
   // ---------- rooms this device has opened ----------
   const recentRooms = () => { const a = store.get(RECENT_KEY, []); return Array.isArray(a) ? a.filter(r => r && CODE_RE.test(r.code)) : []; };
   function rememberRoom(code) {
-    const list = [{ code, at: Date.now() }, ...recentRooms().filter(r => r.code !== code)];
+    const had = recentRooms().find(r => r.code === code);
+    const list = [{ code, at: Date.now(), ...(had?.name && { name: had.name }) }, ...recentRooms().filter(r => r.code !== code)];
     store.set(RECENT_KEY, list.slice(0, 6));
     for (const r of list.slice(6)) { try { localStorage.removeItem(MINE_KEY + r.code); } catch {} }
+  }
+  // The room's name, kept with it in this device's list ("" takes it off).
+  function nameRoom(code, name) {
+    store.set(RECENT_KEY, recentRooms().map(r => r.code !== code ? r : name ? { ...r, name } : { code: r.code, at: r.at }));
   }
   function forgetRoom(code) {
     store.set(RECENT_KEY, recentRooms().filter(r => r.code !== code));
@@ -800,9 +847,15 @@
     ul.replaceChildren(...list.map(r => {
       const li = document.createElement("li");
       const open = Object.assign(document.createElement("button"), { className: "open", type: "button" });
-      open.append(
-        Object.assign(document.createElement("span"), { className: "code", textContent: fmtCode(r.code) }),
-        Object.assign(document.createElement("span"), { className: "when", textContent: "opened " + ago(r.at) }));
+      const code = Object.assign(document.createElement("span"), { className: "code", textContent: fmtCode(r.code) });
+      const name = typeof r.name === "string" && r.name ? cleanTitle(r.name).slice(0, MAX_ROOM_NAME_CHARS) : "";
+      const when = Object.assign(document.createElement("span"), { className: "when", textContent: "opened " + ago(r.at) });
+      if (name) { // the name, and under it the code and when
+        const label = Object.assign(document.createElement("span"), { className: "rname" }), sub = Object.assign(document.createElement("span"), { className: "sub" });
+        sub.append(code, when);
+        label.append(Object.assign(document.createElement("b"), { textContent: name }), sub);
+        open.append(label);
+      } else open.append(code, when);
       open.onclick = () => go(r.code);
       const forget = Object.assign(document.createElement("button"), { className: "link quiet", type: "button", textContent: "Forget" });
       forget.title = "Take it off this list (the room itself stays)";
@@ -829,7 +882,7 @@
     if (room && room.code === code) return;
     if (room) closeRoom();
     const mine = store.get(MINE_KEY + code, []);
-    const r = room = { code, key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
+    const r = room = { code, title: recentRooms().find(x => x.code === code)?.name || "", key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
       mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(),
       inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0 };
     rememberRoom(code);
@@ -913,6 +966,13 @@
     }
     return onMessage(r, ws, { t: "clip", clip });
   }
+  // The room's name as the server keeps it (encrypted; "" for none).
+  async function setRoomName(r, sealed) {
+    let name = "";
+    if (typeof sealed === "string" && sealed) { try { name = cleanTitle(await unsealText(r, sealed)).slice(0, MAX_ROOM_NAME_CHARS); } catch {} }
+    r.title = name;
+    nameRoom(r.code, name);
+  }
   const openNames = (r, peers) => Promise.all((Array.isArray(peers) ? peers : []).map(async p => ({ id: p.id, name: await nameOf(r, p.name) })));
   function settle(r, nonce) {
     forgetUrl(r.outbox.get(nonce)?.preview);
@@ -926,14 +986,16 @@
         store.set(MINE_KEY + r.code, [...r.mine].slice(-40)); // so this device's clips still say "You" next visit
         r.peers = await openNames(r, msg.peers);
         r.syncing = new Set(r.clips.keys());
+        await setRoomName(r, msg.title);
+        break;
+      case "title":
+        await setRoomName(r, msg.title);
         break;
       case "synced": {
         for (const id of r.syncing || []) { forgetUrl(r.clips.get(id)); r.clips.delete(id); }
         r.syncing = null;
         r.status = "live";
-        // Whatever was waiting to go (or went just as the line dropped: the
-        // server keeps each clip once, by its nonce).
-        for (const op of r.outbox.values()) { try { ws.send(wire(op)); } catch {} }
+        resend(r, ws);
         break;
       }
       case "clip": {
@@ -1063,6 +1125,32 @@
   // (sealed here with the room's key), whether it's inline (text and
   // pictures, sent on to every device) or a file the room keeps until
   // someone downloads it, and how it shows while on its way.
+  // The room takes a burst of 20 messages from a device, then 3 a second,
+  // and refuses the rest. Clips go at most 10 at once, then 2 a second
+  // (leaving room for the rest: pings, edits, deletes), each when the one
+  // before has mostly gone (so each shows how far it has got).
+  const isLive = r => !!(r.ws && r.ws.readyState === WebSocket.OPEN && r.status === "live");
+  const PACE_BURST = 10, PACE_PER_SECOND = 2;
+  const pacer = { tokens: PACE_BURST, at: Date.now() };
+  async function pace(r) {
+    for (;;) {
+      const now = Date.now();
+      pacer.tokens = Math.min(PACE_BURST, pacer.tokens + ((now - pacer.at) / 1000) * PACE_PER_SECOND);
+      pacer.at = now;
+      const busy = isLive(r) && r.ws.bufferedAmount > 256 * 1024;
+      if (pacer.tokens >= 1 && !busy) { pacer.tokens -= 1; return; }
+      await new Promise(go => setTimeout(go, busy ? 100 : Math.ceil(((1 - pacer.tokens) / PACE_PER_SECOND) * 1000)));
+    }
+  }
+  // Back online: whatever was waiting to go (or went just as the line
+  // dropped: the room keeps each clip once, by its nonce), paced the same.
+  async function resend(r, ws) {
+    for (const op of [...r.outbox.values()]) {
+      await pace(r);
+      if (r.ws !== ws || !isLive(r)) return;
+      if (r.outbox.has(op.nonce)) { try { ws.send(wire(op)); } catch {} }
+    }
+  }
   function enqueue(make) {
     const r = room;
     if (!r?.key) return;
@@ -1072,6 +1160,7 @@
       catch (e) { return toast(e && e.message ? e.message : "That couldn't be sent."); }
       for (const it of items) {
         const frame = joinFrame({ t: "clip", nonce: it.nonce, meta: await sealText(r, JSON.stringify(it.meta)), inline: it.inline }, await seal(r, it.bytes));
+        await pace(r);
         if (room === r) send({ t: "clip", nonce: it.nonce, frame, size: frame.byteLength, preview: it.preview });
       }
     };
@@ -1120,13 +1209,22 @@
   // someone taps Download.
   function sendFile(file) {
     if (!room || !unlocked()) return;
-    if (!file.size) return toast("That file is empty.");
-    if (file.size > MAX_FILE_BYTES) return toast(`That file is over the ${MAX_FILE_BYTES / 1024 / 1024} MB limit.`);
+    const what = file.name ? `"${cleanFileName(file.name)}"` : "That file";
+    if (!file.size) return toast(`${what} is empty (or a folder).`);
+    if (file.size > MAX_FILE_BYTES) return toast(`${what} is over the ${MAX_FILE_BYTES / 1024 / 1024} MB limit.`);
     enqueue(async () => [await fileItem(file)]);
   }
   // A picked, pasted or dropped file: a picture is shown in the room (and
   // made smaller if need be); anything else goes as a file.
   const sendAny = f => f.type.startsWith("image/") ? sendImage(f) : sendFile(f);
+  // Several at once (picked, pasted or dropped together): each its own
+  // clip, in the order given.
+  function sendFiles(list) {
+    const files = [...list];
+    if (!files.length || !room || !unlocked()) return;
+    for (const f of files) sendAny(f);
+    if (files.length > 1) toast(`Sending ${files.length} files`);
+  }
   // How far a file still on its way has got.
   function sendingText(op) {
     const r = room;
@@ -1185,8 +1283,7 @@
     if (!room || $("ask").open || room.status === "gone") return;
     const dt = e.clipboardData;
     if (!dt) return;
-    const file = dt.files[0];
-    if (file) { e.preventDefault(); sendAny(file); return; }
+    if (dt.files.length) { e.preventDefault(); sendFiles(dt.files); return; }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const text = dt.getData("text/plain");
     if (text) { e.preventDefault(); if (sendText(text)) sentToast(); }
@@ -1205,9 +1302,9 @@
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("sendBtn").click(); }
   });
   $("fileInput").onchange = e => {
-    const f = e.target.files[0];
+    const files = [...e.target.files];
     e.target.value = "";
-    if (f) sendAny(f);
+    sendFiles(files);
   };
   // Read the clipboard (the browser may ask first) and send what's on it.
   const canReadClipboard = !!(navigator.clipboard && (navigator.clipboard.read || navigator.clipboard.readText));
@@ -1248,9 +1345,7 @@
     e.preventDefault();
     dragDepth = 0;
     dropEl.hidden = true;
-    const files = [...e.dataTransfer.files];
-    if (files.length > 1) toast("One at a time: sending the first.");
-    if (files[0]) sendAny(files[0]);
+    sendFiles(e.dataTransfer.files);
   });
 
   // ---------- downloading a file ----------
@@ -1346,7 +1441,7 @@
   }
   function updateTitle() {
     const n = room?.unseen || 0;
-    document.title = (n ? `(${n}) ` : "") + (room ? `${fmtCode(room.code)} - Clipboard` : "Clipboard");
+    document.title = (n ? `(${n}) ` : "") + (room ? `${room.title || fmtCode(room.code)} - Clipboard` : "Clipboard");
   }
 
   // ---------- drawing ----------
@@ -1378,21 +1473,37 @@
 
   function clipEl(c, pending) {
     const card = el("article", `clip k-${c.kind}` + (pending ? " pending" : ""));
+    // The top line: its title (if it has one), who sent it, and when. (In
+    // the grid: the title or who on one line, when under it, on every card
+    // alike, so naming a clip doesn't move what's under it.)
     const meta = el("div", "meta");
     const mine = pending || room.mine.has(c.from);
-    meta.append(icon(deviceIcon(pending ? myName() : c.by)), el("b", "", mine ? "You" : c.by), el("span", "sep", "·"));
+    const who = mine ? "You" : c.by;
+    const name = el("span", "mname"), time = el("span", "mtime");
+    if (c.title) {
+      const t = el("b", "ctitle", c.title);
+      t.title = c.title;
+      name.append(t, el("span", "sep by", "·"), el("span", "by", who));
+    } else name.append(el("b", "", who));
     const when = el("span", "when", pending ? (c.kind === "file" ? sendingText(c) : "sending...") : ago(c.at));
-    if (!pending) { when.dataset.at = c.at; when.title = fullTime(c.at); }
-    meta.append(when);
+    time.append(el("span", "sep lead", "·"), when);
+    if (!pending) {
+      when.dataset.at = c.at;
+      time.title = fullTime(c.at);
+      const st = el("span", "stamp", stamp(c.at));
+      st.dataset.at = c.at;
+      time.append(el("span", "sep", "·"), st);
+    }
     if (c.edited) {
       const ed = el("span", "edited ed", "edited");
       ed.title = "Edited " + fullTime(c.edited);
-      meta.append(el("span", "sep ed", "·"), ed);
+      time.append(el("span", "sep ed", "·"), ed);
     }
+    const text = el("span", "mtext");
+    text.append(name, time);
     const acts = el("div", "acts");
-    meta.append(acts);
+    meta.append(icon(deviceIcon(pending ? myName() : c.by)), text, acts);
     card.append(meta);
-    if (c.title) card.append(el("div", "ctitle", c.title));
 
     const body = el("div", "body");
     card.append(body);
@@ -1462,14 +1573,17 @@
       acts.append(open);
     }
     const orig = c.kind === "image" && c.original ? originalOf(c) : null;
-    acts.append(iconButton("edit", c.kind === "file" ? "Rename" : "Edit", () => editClip(c)));
-    acts.append(iconButton("trash", "Delete for everyone in the room", async () => {
-      const what = c.kind === "file" ? `"${c.name}"` : c.title ? `"${c.title}"` : c.kind === "image" ? "this picture" : "this clip";
-      if (!(await ask(`Delete ${what} for everyone in the room? This can't be undone.`, "Delete", true))) return;
+    acts.append(iconButton("edit", c.kind === "file" ? "Rename" : "Edit", () => editClip(c, card)));
+    // Delete: the first tap arms it (red, "Tap again"), a second within a
+    // few seconds deletes it for everyone. Anything else disarms it.
+    const del = iconButton("trash", "Delete for everyone in the room", () => {
+      if (!del.classList.contains("armed")) return armDelete(del);
+      disarmDelete();
       send({ t: "delete", id: c.id });
       const o = c.kind === "image" && c.original ? originalOf(c) : null; // looked up again: it may have arrived since
       if (o) send({ t: "delete", id: o.id }, true);
-    }, "icon warn"));
+    }, "icon warn del");
+    acts.append(del);
     if (orig) {
       // (In the grid, where there's less room, this stands in for Save.)
       const full = el("button", "ghost small copy full");
@@ -1505,6 +1619,26 @@
     return card;
   }
 
+  let armed = null, armTimer = null;
+  function armDelete(b) {
+    disarmDelete();
+    armed = b;
+    b.classList.add("armed");
+    b.append(el("span", "armlabel", "Tap again"));
+    b.setAttribute("aria-label", "Tap again to delete for everyone");
+    armTimer = setTimeout(disarmDelete, 3500);
+  }
+  function disarmDelete() {
+    clearTimeout(armTimer);
+    if (!armed) return;
+    armed.classList.remove("armed");
+    armed.querySelector(".armlabel")?.remove();
+    armed.setAttribute("aria-label", "Delete for everyone in the room");
+    armed = null;
+  }
+  document.addEventListener("pointerdown", e => { if (armed && !armed.contains(e.target)) disarmDelete(); }, true);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") disarmDelete(); });
+
   // A picture's name when saved: the one it was sent with, or one made from
   // its title or when it was sent.
   function imageName(c) {
@@ -1516,66 +1650,135 @@
   }
 
   // ---------- editing a clip ----------
-  // Text: its title and its text. A picture: its title. A file: its name
-  // (its extension kept if the new name leaves it off). The change is
-  // sealed like a new clip and sent; the room keeps it in the clip's place
-  // and sends it to everyone. It still goes when the clip would have.
-  let editing = null;
-  function editClip(c) {
-    if (!room || !unlocked()) return;
-    editing = c;
+  // On the card itself. Text: its title and its text. A picture: its
+  // title. A file: its name (its extension kept if the new name leaves it
+  // off). The change is sealed like a new clip and sent; the room keeps it
+  // in the clip's place and sends it to everyone, and the card is drawn
+  // again with it.
+  function editClip(c, card) {
+    if (!room || !unlocked() || card.classList.contains("editing")) return;
     const file = c.kind === "file", text = c.kind === "text";
-    $("editTitle").textContent = file ? "Rename file" : text ? "Edit clip" : "Edit picture";
-    $("editNameLabel").textContent = file ? "File name" : "Title (optional)";
-    $("editName").value = file ? c.name : c.title;
-    $("editName").maxLength = file ? 200 : MAX_TITLE_CHARS;
-    $("editName").placeholder = file ? "" : text ? "For example: Wi-Fi password" : "For example: Receipt";
-    $("editTextField").hidden = !text;
-    $("editText").value = text ? c.text : "";
-    $("edit").showModal();
-    const focus = text ? $("editText") : $("editName");
-    focus.focus();
-    if (!text) focus.select();
+    const wasOpen = card.classList.contains("open");
+    const form = el("form", "editor");
+    const name = el("input");
+    name.type = "text";
+    name.autocomplete = "off";
+    name.spellcheck = false;
+    name.value = file ? c.name : c.title;
+    name.maxLength = file ? 200 : MAX_TITLE_CHARS;
+    name.placeholder = file ? "File name" : "Add a title (optional)";
+    name.setAttribute("aria-label", file ? "File name" : "Title");
+    form.append(name);
+    let area = null;
+    if (text) {
+      area = el("textarea");
+      area.spellcheck = false;
+      area.value = c.text;
+      area.rows = Math.min(14, Math.max(3, c.text.split("\n").length + 1));
+      area.setAttribute("aria-label", "Text");
+      form.append(area);
+    }
+    const row = el("div", "row"), no = el("button", "ghost small", "Cancel"), ok = el("button", "btn small", "Save");
+    no.type = "button";
+    ok.type = "submit";
+    row.append(no, ok);
+    form.append(row);
+    const done = () => { form.remove(); card.classList.remove("editing"); if (!wasOpen) card.classList.remove("open"); };
+    no.onclick = done;
+    form.onkeydown = e => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
+      else if (e.key === "Enter" && e.target === area && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); }
+    };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const res = await saveEdit(c, name.value, area ? area.value : null);
+      if (res === "same") done();
+      else if (res === "sent") { // until the room sends it back and the card is drawn again
+        ok.disabled = no.disabled = name.disabled = true;
+        if (area) area.disabled = true;
+        ok.textContent = "Saving...";
+        setTimeout(() => { if (form.isConnected) done(); }, 8000);
+      }
+    };
+    card.classList.add("editing", "open");
+    card.querySelector(".meta").after(form);
+    (area || name).focus();
+    if (area) area.setSelectionRange(0, 0);
+    else name.select();
   }
-  async function saveEdit() {
-    const c = editing, r = room;
-    if (!c || !r) return $("edit").close();
+  async function saveEdit(c, nameValue, textValue) {
+    const r = room;
+    if (!r) return;
     const file = c.kind === "file", text = c.kind === "text";
     const meta = { ...c.m, edited: Date.now() };
     if (file) {
-      let name = cleanFileName($("editName").value);
+      if (!nameValue.trim()) return toast("A file needs a name.");
+      let name = cleanFileName(nameValue);
       const ext = c.name.match(/\.[A-Za-z0-9]{1,8}$/)?.[0];
       if (ext && !/\.[A-Za-z0-9]{1,8}$/.test(name)) name += ext;
-      if (!$("editName").value.trim()) return toast("A file needs a name.");
       meta.name = name;
     } else {
-      const title = cleanTitle($("editName").value);
+      const title = cleanTitle(nameValue);
       if (title) meta.title = title; else delete meta.title;
     }
     let body = null;
     if (text) {
-      const t = $("editText").value;
-      if (!t.trim()) return toast("There's nothing left in it. Delete the clip instead.");
-      if (utf8Bytes(t) > MAX_TEXT_BYTES) return toast(`That's ${fmtBytes(utf8Bytes(t))}: text can be up to 256 KB.`);
-      if (t !== c.text) body = te.encode(t);
+      if (!textValue.trim()) return toast("There's nothing left in it. Delete the clip instead.");
+      if (utf8Bytes(textValue) > MAX_TEXT_BYTES) return toast(`That's ${fmtBytes(utf8Bytes(textValue))}: text can be up to 256 KB.`);
+      if (textValue !== c.text) body = te.encode(textValue);
     }
     const same = file ? meta.name === c.name : (meta.title || "") === c.title;
-    if (same && !body) return $("edit").close();
-    if (!(r.ws && r.ws.readyState === WebSocket.OPEN && r.status === "live")) return toast("Not connected. Try again when the room is live.");
-    $("edit").close();
-    editing = null;
+    if (same && !body) return "same";
+    if (!isLive(r)) return toast("Not connected. Try again when the room is live.");
     try {
       const frame = joinFrame({ t: "edit", id: c.id, meta: await sealText(r, JSON.stringify(meta)) }, body ? await seal(r, body) : new Uint8Array(0));
-      if (room === r) send({ t: "edit", frame });
+      if (room !== r) return;
+      send({ t: "edit", frame });
+      return "sent";
     } catch {
       toast("Couldn't save that. Try again.");
     }
   }
-  $("editOk").onclick = saveEdit;
-  $("editNo").onclick = () => { editing = null; $("edit").close(); };
-  $("edit").addEventListener("close", () => { editing = null; });
-  $("editName").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); saveEdit(); } });
-  $("editText").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdit(); } });
+
+  // Naming the room: in place, in the room's header. Enter (or tapping
+  // away) saves; Escape puts it back.
+  let renamingRoom = false;
+  function renameRoom() {
+    if (!room || !unlocked()) return;
+    renamingRoom = true;
+    const input = $("roomNameInput");
+    input.value = room.title;
+    input.hidden = false;
+    render();
+    input.focus();
+    input.select();
+  }
+  async function endRoomRename(save) {
+    if (!renamingRoom) return;
+    renamingRoom = false;
+    const input = $("roomNameInput"), r = room;
+    input.hidden = true;
+    if (r) render();
+    if (!save || !r) return;
+    const name = cleanTitle(input.value).slice(0, MAX_ROOM_NAME_CHARS);
+    if (name === r.title) return;
+    if (!isLive(r)) return toast("Not connected. Try again when the room is live.");
+    try {
+      const sealed = name ? await sealText(r, name) : "";
+      if (room !== r) return;
+      send({ t: "title", title: sealed });
+      r.title = name; // the room sends it back to everyone, this device too
+      render();
+    } catch { toast("Couldn't save that. Try again."); }
+  }
+  $("roomNameIcon").replaceWith(icon("edit"));
+  $("roomNameBtn").onclick = renameRoom;
+  $("roomNameInput").maxLength = MAX_ROOM_NAME_CHARS;
+  $("roomNameInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); endRoomRename(true); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endRoomRename(false); }
+  });
+  $("roomNameInput").addEventListener("blur", () => endRoomRename(true));
 
   // How the clips are laid out: a grid of small cards, or a list of whole
   // clips. Kept on this device.
@@ -1658,6 +1861,11 @@
 
     // code, devices, invite
     $("roomCode").textContent = fmtCode(r.code);
+    const rn = $("roomNameBtn");
+    rn.hidden = gone || renamingRoom;
+    rn.classList.toggle("named", !!r.title);
+    $("roomName").textContent = r.title || "Name";
+    rn.title = r.title ? "Rename the room (for everyone in it)" : "Give the room a name (everyone in it sees it)";
     const others = r.peers.filter(p => p.id !== r.me);
     const devices = $("devices");
     devices.hidden = gone || r.status !== "live";
@@ -1717,6 +1925,7 @@
   // Keep "2 min ago" current.
   setInterval(() => {
     for (const e of clipsEl.querySelectorAll(".when[data-at]")) e.textContent = ago(Number(e.dataset.at));
+    for (const e of clipsEl.querySelectorAll(".stamp[data-at]")) e.textContent = stamp(Number(e.dataset.at)); // (past midnight, the day shows)
   }, 30000);
 
   // ---------- fixed parts ----------

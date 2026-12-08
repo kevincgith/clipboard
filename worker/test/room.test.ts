@@ -149,6 +149,9 @@ describe("the model", () => {
     expect(parseOp('{"t":"clear"}')).toEqual({ t: "clear" });
     expect(parseOp('{"t":"text","text":"hi"}')).toBeNull(); // plaintext clips are gone
     expect(parseOp("nope")).toBeNull();
+    expect(parseOp(JSON.stringify({ t: "title", title: "RmFtaWx5" }))).toEqual({ t: "title", title: "RmFtaWx5" });
+    expect(parseOp(JSON.stringify({ t: "title", title: "" }))).toEqual({ t: "title", title: "" });
+    expect(parseOp(JSON.stringify({ t: "title", title: "not base64!" }))).toBeNull();
   });
 });
 
@@ -338,6 +341,23 @@ describe("a room", () => {
     await a.next("deleted");
     edit(text.id, "bGF0ZQ==");
     expect((await a.next("error")).message).toMatch(/gone/);
+  });
+
+  it("keeps the room's name and tells every device, now and later", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    const b = await connect(id);
+    await a.synced();
+    await b.synced();
+    a.send({ t: "title", title: "RmFtaWx5" });
+    expect(await b.next("title")).toEqual({ t: "title", title: "RmFtaWx5" });
+    expect(await a.next("title")).toEqual({ t: "title", title: "RmFtaWx5" });
+    const c = await connect(id);
+    expect(await c.next("room")).toMatchObject({ title: "RmFtaWx5" });
+    b.send({ t: "title", title: "" });
+    expect((await a.next("title", (m) => (m as { title?: string }).title === "")).t).toBe("title");
+    a.send({ t: "title", title: "A".repeat(600) });
+    expect((await a.next("error")).message).toMatch(/understood/);
   });
 
   it("refuses what it can't take, says why, and stays open", async () => {

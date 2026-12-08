@@ -42,12 +42,14 @@ const RATE_STRIKES = 15;
 const PING = JSON.stringify({ t: "ping" });
 const PONG = JSON.stringify({ t: "pong" });
 
-// v: the storage layout (3: end-to-end encrypted).
+// v: the storage layout (3: end-to-end encrypted). title: the room's name,
+// encrypted ("" or missing: none).
 interface Meta {
   code: string;
   created: number;
   used: number;
   v?: number;
+  title?: string;
 }
 
 // What each socket carries through hibernation.
@@ -169,7 +171,7 @@ export class Room extends DurableObject<Env> {
     server.serializeAttachment(conn);
     // The room, then each clip oldest first (one message each, so no message
     // gets too big), then "synced": the page now has all of it.
-    this.send(server, { t: "room", you: conn.id, peers: this.peers(), ttl: CLIP_TTL_MS, big: BIG_CLIP_BYTES, roomTtl: ROOM_TTL_MS });
+    this.send(server, { t: "room", you: conn.id, title: meta.title ?? "", peers: this.peers(), ttl: CLIP_TTL_MS, big: BIG_CLIP_BYTES, roomTtl: ROOM_TTL_MS });
     for (const r of this.sql.exec<Row>("SELECT * FROM clips ORDER BY id")) this.sendRaw(server, clipFrame(r));
     this.send(server, { t: "synced" });
     this.broadcastPeers();
@@ -238,6 +240,11 @@ export class Room extends DurableObject<Env> {
         conn.name = op.name;
         ws.serializeAttachment(conn);
         return this.broadcastPeers();
+      case "title":
+        // The room's name: kept with the room, and every device told.
+        this.meta.title = op.title;
+        await this.ctx.storage.put("meta", this.meta);
+        return this.broadcast({ t: "title", title: op.title });
     }
   }
 

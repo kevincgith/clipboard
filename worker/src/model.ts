@@ -24,6 +24,9 @@ export const CHUNK_BYTES = 1024 * 1024;
 const MAX_CLIP_HEAD = 8192;
 // A device's name, encrypted (base64). "" until the page sends it.
 export const MAX_NAME_CHARS = 256;
+// The room's name, encrypted (base64), shared by every device in it; ""
+// for none.
+export const MAX_ROOM_TITLE_CHARS = 512;
 // JSON messages are small: a name, a delete, a clear.
 export const MAX_JSON_FRAME = 1024;
 // A nonce: the sender's own id for a clip, so a clip sent again after a
@@ -65,7 +68,7 @@ export interface EditOp {
   body: Uint8Array | null;
 }
 
-export type Op = { t: "delete"; id: number } | { t: "clear" } | { t: "name"; name: string };
+export type Op = { t: "delete"; id: number } | { t: "clear" } | { t: "name"; name: string } | { t: "title"; title: string };
 
 // A change that can't be made; its message is shown to the person. `nonce`:
 // the refused clip's, when known, so the page can stop waiting for it.
@@ -144,6 +147,8 @@ export function parseOp(frame: string): Op | null {
       return { t: "clear" };
     case "name":
       return isBase64(m.name, MAX_NAME_CHARS) ? { t: "name", name: m.name } : null;
+    case "title":
+      return m.title === "" || isBase64(m.title, MAX_ROOM_TITLE_CHARS) ? { t: "title", title: m.title as string } : null;
     default:
       return null;
   }
