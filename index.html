@@ -218,6 +218,14 @@
   .sealed { display: flex; align-items: center; gap: 6px; margin: 0 0 0 auto; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
   @media (hover: hover) { .sealed:hover { background: var(--bg); color: var(--text); } }
   .sealed svg.i { width: 14px; height: 14px; color: var(--hit); }
+  /* How much the room holds, beside the lock; amber as it nears the limit. */
+  .usage { margin-left: auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .usage.near { color: var(--wait); }
+  .usage:not([hidden]) + .sealed { margin-left: 0; }
+  /* A picture's size, on its corner in the grid (the list has it underneath). */
+  .clip .psize { display: none; }
+  .grid .clip.k-image .body { position: relative; }
+  .grid .clip .psize { display: block; position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; pointer-events: none; }
   .devices { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); background: var(--bg); font-size: var(--fs-xs); font-weight: 600; }
   .chip svg.i { width: 14px; height: 14px; color: var(--muted); }
@@ -462,6 +470,7 @@
         </button>
         <div class="who">
           <div class="devices" id="devices"></div>
+          <span class="usage" id="usage" hidden></span>
           <button class="sealed" id="sealed" type="button" title="How your clips are kept private"></button>
         </div>
         <button class="ghost small" id="inviteBtn" type="button"></button>
@@ -597,6 +606,7 @@
   const MAX_TEXT_BYTES = 256 * 1024, MAX_PICTURE_BYTES = 1000000, MAX_FILE_BYTES = 20 * 1024 * 1024;
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
   const MAX_TITLE_CHARS = 100, MAX_ROOM_NAME_CHARS = 60;
+  const ROOM_BYTES = 500 * 1024 * 1024; // what a room may hold (worker/src/room.ts: MAX_ROOM_BYTES)
   const MAX_IMAGE_SIDE = 2560;
   const FOLD_CHARS = 1000, FOLD_LINES = 10;
   const SITE = "app.kevinlhc.com/clipboard";
@@ -706,7 +716,7 @@
   function fmtBytes(n) {
     if (n < 1024) return `${n} B`;
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
-    return `${(n / 1024 / 1024).toFixed(1)} MB`;
+    return `${(n / 1024 / 1024).toFixed(n < 100 * 1024 * 1024 ? 1 : 0)} MB`;
   }
   // A code from a pasted link ("…#room=KQF39EHMWX"), or the code itself;
   // `old` too for a short code from before rooms were encrypted.
@@ -1822,6 +1832,10 @@
       pic.append(img);
       pic.onclick = () => { $("viewerImg").src = img.src; $("viewer").showModal(); };
       body.append(pic);
+      // Its size, in a corner of the picture: in the grid, where the line
+      // under it isn't shown. (The full-size photo's, when there is one.)
+      const bytes = c.osize || c.size;
+      if (Number.isFinite(bytes) && bytes > 0) body.append(el("span", "psize", fmtBytes(bytes)));
       card.append(el("div", "foot", (c.w && c.h ? `${c.w} × ${c.h} · ` : "") + fmtBytes(c.size) + (c.osize ? ` · full size ${fmtBytes(c.osize)}` : "")));
     } else if (c.kind === "file") {
       const box = el("div", "file" + (c.expired ? " expired" : "")), info = el("div", "grow");
@@ -2209,6 +2223,14 @@
       return c;
     };
     devices.replaceChildren(chip(roomAs(r), true), ...others.map(p => chip(p.name, false)));
+    // How much the room holds now, as the server keeps it (encrypted).
+    let held = 0;
+    for (const c of r.clips.values()) held += Number.isFinite(c.stored) ? c.stored : 0;
+    const usage = $("usage");
+    usage.hidden = gone || r.status !== "live" || !held;
+    usage.textContent = `${fmtBytes(held)} of ${fmtBytes(ROOM_BYTES)}`;
+    usage.classList.toggle("near", held > ROOM_BYTES * .8);
+    usage.title = `This room holds ${fmtBytes(held)} of its ${fmtBytes(ROOM_BYTES)}. Past that, its oldest clips go.`;
     // Shown by itself only in a room with nothing in it and nobody else: one
     // that's in use keeps its space for the clips.
     const inviteOpen = !gone && (r.inviteOpen ?? (r.status === "live" && !others.length && !r.clips.size));
