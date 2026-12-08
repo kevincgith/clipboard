@@ -275,8 +275,12 @@
   @media (min-width: 600px) { .clips.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 6px 10px 54px 12px; }
   .grid .clip .meta { align-items: flex-start; min-height: 0; margin: 4px 0 6px; min-width: 0; }
-  .grid .clip .mname .by { display: none; }
-  .grid .clip .meta .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A long title gives way ("…"), never who sent it. */
+  .grid .clip .meta .mname { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }
+  .grid .clip .meta .mname > * { flex: none; }
+  .grid .clip .meta .mname .ctitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .grid .clip .meta .mname .by { max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+  .grid .clip .meta .mname > b:only-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .grid .clip .acts { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: 0; }
   .grid .clip .acts .copy { order: -1; flex: 1; min-width: 0; padding: 0 8px; margin-right: 4px; }
   /* Copy is a card's main action in the grid: the widest button along its
@@ -291,7 +295,7 @@
   .grid .clip .acts .icon { width: 34px; }
   .grid .clip:not(.open) .meta .ed { display: none; }
   @media (max-width: 340px) { .clips.grid { grid-template-columns: minmax(0, 1fr); } }
-  .grid .clip.open .meta .mname { white-space: normal; }
+  .grid .clip.open .meta .mname { display: block; white-space: normal; }
   .grid .clip .acts .full { order: 0; flex: none; width: var(--h-sm); padding: 0; margin: 0; gap: 0; font-size: 0; border-color: transparent; color: var(--muted); }
   .grid .clip.has-orig .acts .save { display: none; }
   .grid .clip .body { flex: 1; min-height: 0; margin: 0; overflow: hidden; border-radius: var(--r-md); }
@@ -1483,7 +1487,7 @@
     if (c.title) {
       const t = el("b", "ctitle", c.title);
       t.title = c.title;
-      name.append(t, el("span", "sep by", "·"), el("span", "by", who));
+      name.append(t, el("span", "sep", "·"), el("span", "by", who));
     } else name.append(el("b", "", who));
     const when = el("span", "when", pending ? (c.kind === "file" ? sendingText(c) : "sending...") : ago(c.at));
     time.append(el("span", "sep lead", "·"), when);
