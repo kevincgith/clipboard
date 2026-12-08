@@ -45,6 +45,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <style>
   /* ==========================================================================
+     Every colour of text here is at least 4.5:1 on what it sits on, in both
+     themes (a sender's colour on its own tint included).
      Design language (shared with the other apps at app.kevinlhc.com):
      - Surfaces: page (--bg) > card (--card, --r-lg) > panel (inset --bg, --r-md).
      - Text: --fs-md body, --fs-sm secondary (muted), --fs-xs captions.
@@ -62,21 +64,23 @@
     --bg: #f2f5f9;
     --card: #ffffff;
     --text: #141c27;
-    --muted: #5d6878;
-    --faint: #8d97a5;
+    --muted: #4f5a6a;
+    --faint: #667080; /* still 4.5:1 on --bg: it's used for text */
     --border: #dfe5ec;
     --accent: #0064e6;
     --accent-soft: #e6f0ff;
     --primary: #0064e6;
     --primary-ink: #ffffff;
-    --hit: #1f9d55;
+    --hit: #167a3e;
     --hit-soft: #e6f6ec;
     --warn: #c2410c;
     --warn-soft: #fdeee6;
-    --wait: #d98200;
+    --warn-ink: #ffffff; /* text on a --warn fill */
+    --wait: #9a5800;
     --wait-soft: #fdf1dc;
     --shadow: 0 1px 3px rgba(20,25,35,.08), 0 1px 2px rgba(20,25,35,.05);
     --shadow-pop: 0 20px 60px rgba(0,0,0,.35);
+    --scrim: rgb(0 0 0 / .55); /* a label laid over a picture, either theme */
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang HK", "Microsoft JhengHei", sans-serif;
     --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 
@@ -95,16 +99,16 @@
     --h-md: 2.75rem;
 
     /* One colour per sender in a room, in the order they first sent. */
-    --p0: #2f6fdf; --p1: #d9480f; --p2: #2b8a3e; --p3: #9c36b5;
-    --p4: #c2255c; --p5: #0b7285; --p6: #8f6a00; --p7: #5f3dc4;
+    --p0: #2563c9; --p1: #b93d0c; --p2: #237533; --p3: #9c36b5;
+    --p4: #c2255c; --p5: #0b7285; --p6: #7a5a00; --p7: #5f3dc4;
   }
   :root[data-theme=dark] {
     color-scheme: dark;
     --bg: #0f1318;
     --card: #1a1f27;
     --text: #edf1f6;
-    --muted: #9aa4b2;
-    --faint: #6b7584;
+    --muted: #a6afbc;
+    --faint: #848fa0;
     --border: #2a313b;
     --accent: #4da3ff;
     --accent-soft: #152a44;
@@ -114,6 +118,7 @@
     --hit-soft: #183229;
     --warn: #fb923c;
     --warn-soft: #3a2519;
+    --warn-ink: #1f1208; /* white on this orange would be 2.3:1 */
     --wait: #f2a53c;
     --wait-soft: #3a2e17;
     --shadow: 0 1px 3px rgba(0,0,0,.45);
@@ -149,7 +154,7 @@
     transition: background-color .15s, border-color .15s, opacity .15s;
   }
   .btn { background: var(--primary); color: var(--primary-ink); }
-  .btn.destructive { background: var(--warn); color: #fff; }
+  .btn.destructive { background: var(--warn); color: var(--warn-ink); }
   .ghost { background: var(--card); border-color: var(--border); }
   .danger { background: var(--card); border-color: var(--border); color: var(--warn); }
   .small { height: var(--h-sm); padding: 0 12px; font-size: var(--fs-sm); }
@@ -202,7 +207,7 @@
   .recent .code { font-family: var(--mono); font-weight: 700; letter-spacing: .1em; font-size: var(--fs-md); }
   .recent .rname { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
   .recent .code, .recent .when { white-space: nowrap; }
-  .recent .rname b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recent .rname b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .recent .rname .sub { display: flex; align-items: baseline; gap: 10px; min-width: 0; overflow: hidden; }
   .recent .rname .code { font-size: var(--fs-xs); color: var(--muted); letter-spacing: .08em; }
   .recent .rname .when { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; }
@@ -222,6 +227,8 @@
   .codebtn svg.i { width: 14px; height: 14px; color: var(--faint); }
   .codebtn .code { font-family: var(--mono); font-size: 1.25rem; font-weight: 700; letter-spacing: .1em; white-space: nowrap; }
   .roomhead #inviteBtn { order: 3; margin-left: auto; } /* beside the code; the devices under them */
+  /* A phone: Invite is its icon alone, so it stays on the code's line. */
+  @media (max-width: 420px) { .roomhead #inviteBtn { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
   .who { order: 4; flex: 1 1 100%; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; background: var(--bg); color: var(--muted); white-space: nowrap; }
   .pill.on { background: var(--hit-soft); color: var(--hit); }
@@ -240,7 +247,7 @@
   /* A picture's size, on its corner in the grid (the list has it underneath). */
   .clip .psize { display: none; }
   .grid .clip.k-image .body { position: relative; }
-  .grid .clip .psize { display: block; position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .grid .clip .psize { display: block; position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: var(--r-pill); background: var(--scrim); color: #fff; font-size: var(--fs-xs); font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; pointer-events: none; }
   .devices { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); background: var(--bg); font-size: var(--fs-xs); font-weight: 600; }
   .chip svg.i { width: 14px; height: 14px; color: var(--muted); }
@@ -251,7 +258,8 @@
   button.chip { border: 0; cursor: pointer; font: inherit; font-size: var(--fs-xs); font-weight: 600; }
   button.chip .pen svg.i { width: 12px; height: 12px; color: var(--faint); }
   @media (hover: hover) { button.chip:hover { background: var(--border); } }
-  .chipinput { width: 11rem; max-width: 100%; height: 28px !important; padding: 0 10px !important; border-radius: var(--r-pill) !important; font-size: var(--fs-xs) !important; font-weight: 600; }
+  /* (input[type=text] here: as specific as the base box style above, so it wins by coming later.) */
+  input[type=text].chipinput { width: 11rem; max-width: 100%; height: 28px; padding: 0 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; }
   .nameprompt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; padding: 8px 10px 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); font-size: var(--fs-sm); }
   .nameprompt span { flex: 1 1 12rem; }
   /* Filtering and ordering the clips: one chip per sender, in their colour. */
@@ -262,7 +270,6 @@
   .fchip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--who, var(--faint)); }
   .fchip .n { color: var(--faint); font-weight: 500; }
   .fchip[aria-pressed=true] { border-color: var(--who, var(--accent)); background: color-mix(in srgb, var(--who, var(--accent)) 14%, var(--card)); }
-  .sortsel { flex: none; margin-left: auto; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
 
   .invite { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft); }
   .invite p { margin: 0 0 10px; font-size: var(--fs-sm); }
@@ -331,6 +338,11 @@
   .grid .clip .acts .copy:not(.full) { flex: 1; min-width: 44px; padding: 0 10px; margin: 0 6px 0 0; background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; overflow: hidden; white-space: nowrap; }
   .grid .clip .acts .copy.done { background: var(--hit-soft); color: var(--hit); }
   @container (max-width: 190px) { .grid .clip .acts .copy:not(.full) { padding: 0; gap: 0; font-size: 0; } }
+  /* A phone's card is narrower than that, but Copy's label still fits beside
+     two other buttons (not three, and not while it says "Copied"). */
+  @container (min-width: 140px) and (max-width: 190px) {
+    .grid .clip .acts:not(:has(> :nth-child(4))) .cp:not(.done) { padding: 0 8px; gap: 5px; font-size: var(--fs-sm); }
+  }
   /* Up to four buttons along a card's foot: a little narrower, so they fit
      on a phone; "edited" only in the list (and on an opened card). */
   .grid .clip .acts { gap: 0; }
@@ -404,7 +416,7 @@
   .clip.editing.k-image .body { margin-top: 8px; }
   .grid .clip.editing { padding-bottom: 12px; }
   .grid .clip.editing.k-image .body { flex: none; height: 9rem; }
-  .roomnameinput { order: 0; flex-basis: 100%; height: var(--h-sm) !important; font-size: var(--fs-lg); font-weight: 700; }
+  input[type=text].roomnameinput { order: 0; flex-basis: 100%; height: var(--h-sm); font-size: var(--fs-lg); font-weight: 700; }
   /* A clip's top line: its title (or who sent it), and under it when. */
   .clip .meta .mtext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
   .clip .meta .mname { overflow-wrap: anywhere; color: var(--text); }
@@ -419,9 +431,9 @@
   .clip .meta .mtime { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .clip .meta .mtime .lead { display: none; }
   .clip .meta .sep { margin: 0 4px; }
-  .clip .meta .ctitle { font-weight: 650; }
+  .clip .meta .ctitle { font-weight: 600; }
   .clip .meta .edited { color: var(--faint); }
-  .clips .clip .acts .icon.del.armed { width: auto; gap: 5px; padding: 0 10px; background: var(--warn); color: #fff; font-size: var(--fs-xs); font-weight: 650; white-space: nowrap; animation: arm .15s ease-out; }
+  .clips .clip .acts .icon.del.armed { width: auto; gap: 5px; padding: 0 10px; background: var(--warn); color: var(--warn-ink); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; animation: arm .15s ease-out; }
   @keyframes arm { from { transform: scale(.92); } }
   /* In the grid an armed Delete takes the whole foot, so it can't be missed. */
   .grid .clip .acts:has(.armed) > :not(.armed) { display: none; }
@@ -547,27 +559,25 @@
       <h2>Clips<span class="count" id="clipCount"></span></h2>
       <span class="grow"></span>
       <button class="icon" id="exportBtn" type="button" title="Export every clip (decrypted) to this device" aria-label="Export every clip"></button>
+      <button class="icon" id="sortBtn" type="button"></button>
       <button class="icon" id="viewBtn" type="button"></button>
       <button class="danger small" id="clearBtn" type="button" title="Delete every clip, for everyone in the room"></button>
     </div>
-    <!-- Who sent what (one chip each, in their colour), and in what order. -->
+    <!-- Who sent what: one chip each, in their colour (when there's more than one). -->
     <div class="filters" id="filters" hidden>
       <div class="senders" id="senders" role="group" aria-label="Show clips from"></div>
-      <select class="sortsel" id="sortSel" aria-label="Order of the clips">
-        <option value="new">Newest first</option>
-        <option value="old">Oldest first</option>
-        <option value="who">By sender</option>
-      </select>
     </div>
     <div class="clips" id="clips"></div>
     <div class="empty" id="empty" hidden></div>
 
     <footer class="note">
-      <p>Everything in a room is end-to-end encrypted. The room code is the key: it stays on your devices, and the server only ever gets scrambled data. Anyone with the code can see and delete what's in the room, so share it only with people you trust. Everything stays until the room is removed, 30 days after it was last used, except files over 5 MB: they're deleted 7 days after they're sent, to free up space. <button class="link" id="noteSecurity" type="button">More about privacy</button></p>
+      <!-- The short of it; the rest is in the privacy dialog. -->
+      <p>Anyone with the room code can see and delete what's here. A room goes 30 days after it was last used, and files over 5 MB after 7 days. <button class="link" id="noteSecurity" type="button">More about privacy</button></p>
     </footer>
   </section>
 
-  <footer class="note">
+  <!-- On the home screen only: in a room, this device's chip is where to rename it. -->
+  <footer class="note" id="nameFoot">
     <p class="name"><span>This device is called</span><input type="text" id="myName" class="name-input" maxlength="30" aria-label="This device's name"><span>in rooms.</span></p>
   </footer>
 </main>
@@ -698,6 +708,9 @@
     inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
     grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     list: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    sortNew: '<path d="M4 6h9M4 12h6M4 18h3"/><path d="M18 5v14M15 16l3 3 3-3"/>',
+    sortOld: '<path d="M4 6h3M4 12h6M4 18h9"/><path d="M18 19V5M15 8l3-3 3 3"/>',
+    sortWho: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M17 9h4M17 13h4M17 17h3"/>',
     gridfill: '<g fill="currentColor" fill-opacity=".35"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></g>',
     edit: '<path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
     auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
@@ -2433,9 +2446,26 @@
   }
   // The clips' order, kept on this device: newest first, oldest first, or
   // by who sent them.
+  // Like the layout button, the button shows the current order and steps to
+  // the next.
   const SORT_KEY = "clipboard.sort";
-  let sort = ["new", "old", "who"].includes(store.get(SORT_KEY, "new")) ? store.get(SORT_KEY, "new") : "new";
-  $("sortSel").onchange = e => { sort = e.target.value; store.set(SORT_KEY, sort); if (room) render(); };
+  const SORTS = { new: ["sortNew", "Newest first"], old: ["sortOld", "Oldest first"], who: ["sortWho", "By sender"] };
+  let sort = store.get(SORT_KEY, "new");
+  if (!Object.hasOwn(SORTS, sort)) sort = "new";
+  function showSort() {
+    const [ico, name] = SORTS[sort], b = $("sortBtn");
+    b.replaceChildren(icon(ico));
+    b.title = `Order: ${name}`;
+    b.setAttribute("aria-label", `Order: ${name}. Change it`);
+  }
+  $("sortBtn").onclick = () => {
+    sort = { new: "old", old: "who", who: "new" }[sort];
+    store.set(SORT_KEY, sort);
+    showSort();
+    toast(SORTS[sort][1]);
+    if (room) render();
+  };
+  showSort();
 
   const STATUS = { live: ["on", "Live"], connecting: ["wait", "Connecting"], reconnecting: ["wait", "Reconnecting"], offline: ["off", "Offline"], gone: ["off", "Room closed"] };
   let renderTimer = 0;
@@ -2449,6 +2479,7 @@
     roomEl.hidden = !room;
     $("backBtn").hidden = !room;
     $("status").hidden = !room;
+    $("nameFoot").hidden = !!room;
     updateTitle();
     if (!room) { renderRecent(); return; }
     const r = room;
@@ -2511,6 +2542,7 @@
     $("invite").hidden = !inviteOpen;
     $("inviteBtn").hidden = gone;
     iconLabel($("inviteBtn"), "invite", inviteOpen ? "Hide" : "Invite");
+    $("inviteBtn").title = inviteOpen ? "Hide the link" : "Add another device";
     const to = r.title ? ` to “${r.title}”` : "";
     $("inviteText").textContent = (others.length ? `To add a device${to}, open` : `No other device here yet. To add one${to}, open`) +
       ` this link on it, or go to ${SITE} and enter ${fmtCode(r.code)}.`;
@@ -2557,9 +2589,9 @@
     $("listHead").hidden = gone || (!want.length && r.status !== "live");
     const showing = r.filter ? groups.get(r.filter).n : shown.length;
     $("clipCount").textContent = !shown.length ? "" : r.filter ? `${showing} of ${shown.length}` : String(shown.length);
-    // One chip per sender, when there's more than one; and the order.
+    // One chip per sender, when there's more than one.
     const active = [...groups.values()].filter(g => g.n);
-    $("filters").hidden = gone || !shown.length;
+    $("filters").hidden = gone || active.length < 2;
     const fchip = (key, name, n) => {
       const b = el("button", "fchip");
       b.type = "button";
@@ -2571,7 +2603,7 @@
       return b;
     };
     $("senders").replaceChildren(...(active.length < 2 ? [] : [fchip(null, "Everyone", shown.length), ...active.map(g => fchip(g.key, g.name, g.n))]));
-    $("sortSel").value = sort;
+    $("sortBtn").disabled = shown.length < 2;
     $("clearBtn").disabled = !r.clips.size;
     $("exportBtn").disabled = !r.clips.size || exporting;
 
