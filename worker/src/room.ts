@@ -341,12 +341,14 @@ export class Room extends DurableObject<Env> {
       const room = await this.reserve(this.totalBytes() + grows);
       if (room !== true) return this.send(ws, { t: "error", message: room });
     }
+    // A rename leaves the size as it is now, not as it was read above: a big
+    // file's body may have been let go (size 0) while this waited.
     const updated = this.sql
       .exec<Row>(
-        "UPDATE clips SET meta = ?, data = COALESCE(?, data), size = ? WHERE id = ? RETURNING *",
+        "UPDATE clips SET meta = ?, data = COALESCE(?, data), size = COALESCE(?, size) WHERE id = ? RETURNING *",
         op.meta,
         op.body ? op.body.slice().buffer : null,
-        size,
+        op.body ? size : null,
         op.id,
       )
       .toArray()[0];

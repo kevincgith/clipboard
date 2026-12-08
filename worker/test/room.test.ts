@@ -392,6 +392,26 @@ describe("a room", () => {
     expect((await a.next("error")).message).toMatch(/gone/);
   });
 
+  it("leaves a file let go while a rename waited as it is", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    await a.synced();
+    a.clip(pattern(3000), { inline: false });
+    const file = (await a.next("clip")).clip!;
+    // The budget's answer comes after the room has let the file's body go
+    // (as its weekly check would).
+    await runInDurableObject(env.ROOMS.getByName(id), (instance, state) => {
+      const room = instance as unknown as { reserve(total: number): Promise<true | string> };
+      room.reserve = async () => {
+        state.storage.sql.exec("UPDATE clips SET size = 0 WHERE id = ?", file.id);
+        state.storage.sql.exec("DELETE FROM chunks WHERE clip = ?", file.id);
+        return true;
+      };
+    });
+    a.ws.send(joinFrame({ t: "edit", id: file.id, meta: "YSBsb25nZXIgbmFtZSwgc28gaXQgZ3Jvd3M=" }));
+    expect((await a.next("clip", (m) => m.clip!.id === file.id)).clip).toMatchObject({ meta: "YSBsb25nZXIgbmFtZSwgc28gaXQgZ3Jvd3M=", size: 0 });
+  });
+
   it("keeps the room's name and tells every device, now and later", async () => {
     const id = await createRoom();
     const a = await connect(id);

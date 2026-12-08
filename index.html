@@ -894,7 +894,7 @@
     if (room !== r || r.status !== "live" || !r.key) return false;
     const first = new Map(), used = new Map();
     const note = (name, dev, rank) => {
-      if (!dev || !name || name === "Someone") return;
+      if (!dev || !name) return; // (a device that hasn't said its name has no id either)
       if (!used.has(name)) used.set(name, new Set());
       used.get(name).add(dev);
       const f = first.get(name);
@@ -904,7 +904,7 @@
     for (const c of r.clips.values()) note(c.by, c.dev, c.id);
     for (const p of r.peers) note(p.name, p.dev, Infinity);
     note(cur, myDev, Infinity);
-    if (first.get(cur).dev === myDev) return false;
+    if ((first.get(cur)?.dev ?? myDev) === myDev) return false;
     const base = myName(), taken = n => [...(used.get(n) || [])].some(d => d !== myDev);
     let name = base;
     for (let n = 2; taken(name); n++) name = base.slice(0, 30 - String(n).length - 1).trim() + " " + n;
@@ -1435,10 +1435,13 @@
     if (!room || $("ask").open || room.status === "gone") return;
     const dt = e.clipboardData;
     if (!dt) return;
-    // Into a text box, text goes in the box (copied cells, from Excel or
-    // Numbers, come with a picture of them too: that's not what's meant).
+    // Into a text box, copied cells (from Excel or Numbers) go in as text:
+    // they come with a picture of them too, but that's not what's meant.
+    // They're told apart from a copied file (which brings its name as text,
+    // but no web copy) by having both text and a web copy, and only pictures.
     const inBox = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-    if (inBox && dt.getData("text/plain")) return;
+    const cells = dt.types.includes("text/html") && dt.getData("text/plain") && [...dt.files].every(f => f.type.startsWith("image/"));
+    if (inBox && cells) return;
     if (dt.files.length) { e.preventDefault(); sendFiles(dt.files); return; }
     if (inBox) return;
     const text = dt.getData("text/plain");
@@ -2329,20 +2332,36 @@
     render();
     window.scrollTo(0, 0);
   }
-  window.addEventListener("hashchange", route);
-  window.addEventListener("popstate", route);
+  // The browser's Back (or a swipe, or another room's link) has already
+  // changed the address by the time we hear of it: with clips still on their
+  // way, put the room's address back and ask first, as leave() does.
+  function navigated() {
+    const r = room;
+    if (r && !r.letGo && codeFrom(location.hash) !== r.code && unsent(r)) {
+      const to = location.hash;
+      history.pushState(history.state, "", location.pathname + location.search + roomHash(r.code, r.title));
+      if (!$("ask").open) leave(to);
+      return;
+    }
+    route();
+  }
+  window.addEventListener("hashchange", navigated);
+  window.addEventListener("popstate", navigated);
 
   // Leaving while clips are still on their way: they'd never go, so ask.
-  // (Closing the page asks too, the browser's way.)
+  // (Closing the page asks too, the browser's way.) `to`: where to go
+  // instead of home (a link's "#room=…").
   const unsent = r => r ? r.outbox.size + r.jobs : 0;
-  async function leave() {
-    const n = unsent(room);
+  async function leave(to = "") {
+    const r = room, n = unsent(r);
     if (n && !(await ask(`${n === 1 ? "A clip hasn't" : `${n} clips haven't`} finished sending. Leave anyway? ${n === 1 ? "It" : "They"} won't be sent.`, "Leave", true))) return;
-    go(null);
+    if (room !== r) return; // gone meanwhile
+    if (r) r.letGo = true;
+    go(codeFrom(to) || null);
   }
   addEventListener("beforeunload", e => { if (unsent(room)) { e.preventDefault(); e.returnValue = ""; } });
   $("brand").onclick = e => { e.preventDefault(); leave(); };
-  $("backBtn").onclick = leave;
+  $("backBtn").onclick = () => leave();
   $("newRoom").onclick = async () => {
     if (location.protocol === "file:") return toast(`Rooms need the website: open ${SITE} instead of the file.`);
     const b = $("newRoom");
