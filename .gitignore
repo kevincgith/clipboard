@@ -16,3 +16,6 @@
 node_modules/
 .wrangler/
 .dev.vars
+
+# Other builds of this app, kept for reference
+/Clipboard-antigravity/
