@@ -2305,7 +2305,12 @@
     if (!room) return;
     const name = room.title, url = roomUrl(room.code, name);
     if (navigator.share && !hasKeyboard) {
-      try { await navigator.share({ title: name || "Clipboard room", text: name ? `Join “${name}” on Clipboard (room ${fmtCode(room.code)})` : `Join my clipboard room: ${fmtCode(room.code)}`, url }); return; }
+      // The link goes inside the message rather than beside it: given both,
+      // some apps (WhatsApp on iPhone) keep only the link, and the room's
+      // name with it. (Their link preview can't name the room either: it
+      // comes from the page, and the part after "#" never reaches a server.)
+      const text = (name ? `Join “${name}” on Clipboard (room ${fmtCode(room.code)}):` : `Join my Clipboard room (${fmtCode(room.code)}):`) + "\n" + url;
+      try { await navigator.share({ title: name || "Clipboard room", text }); return; }
       catch (e) { if (e.name === "AbortError") return; }
     }
     if (await copyText(url)) toast("Link copied. Open it on the other device.");
