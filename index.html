@@ -19,6 +19,12 @@
 <!-- Light or dark before the first paint, so the page never flashes the wrong one:
      the choice kept on this device ("light" / "dark"), else the device's own setting. -->
 <script>
+  // Never inside another page's frame: a page that framed this one (with its
+  // own room in the link) could get someone to paste, or tap Paste, without
+  // seeing where it goes. GitHub Pages can't send a header to forbid it, so
+  // the page hides itself (the style below) and the app doesn't start.
+  try { if (window.top !== window.self) document.documentElement.classList.add("framed"); }
+  catch { document.documentElement.classList.add("framed"); }
   try {
     const t = JSON.parse(localStorage.getItem("clipboard.theme"));
     document.documentElement.dataset.theme = t === "light" || t === "dark" ? t
@@ -116,6 +122,9 @@
   }
 
   /* ---------- base ---------- */
+  /* Framed by another page (see the script in <head>): nothing to see or tap. */
+  html.framed body > * { display: none !important; }
+  html.framed body::before { content: "Clipboard can't be opened inside another page. Open app.kevinlhc.com/clipboard in its own tab."; display: block; max-width: 30rem; margin: 40px auto; padding: 0 16px; text-align: center; }
   * { box-sizing: border-box; }
   .theming *, .theming *::before, .theming *::after { transition: none !important; } /* switch light/dark in one go */
   [hidden] { display: none !important; }
@@ -596,7 +605,7 @@
   <p>The key encrypts and decrypts everything. The room id only tells the server which room is which; it can't be turned back into the code or the key.</p>
 
   <h3>What's encrypted</h3>
-  <p>Text, pictures, files, file names and types, clip titles, and device names are all encrypted in your browser (AES-256-GCM, a fresh random IV each time) before they're sent. Each one is tied to its room, and anything altered on the way fails to decrypt and isn't shown.</p>
+  <p>Text, pictures, files, file names and types, clip titles, and device names are all encrypted in your browser (AES-256-GCM, a fresh random IV each time) before they're sent. Each piece is tied to its room and to what it is: a clip's details and its contents are sealed to that clip, along with which device sent it. Anything altered on the way, or passed off as something else (one clip's contents as another's, or a clip as someone else's), fails to decrypt and isn't shown.</p>
 
   <h3>What the server can and can't see</h3>
   <ul>
@@ -610,6 +619,7 @@
   <ul>
     <li><b>Anyone with the code or link</b> can read, change and delete everything in the room. Share it only with people you trust.</li>
     <li><b>Your devices:</b> a device that opened a room keeps its code (in "Your rooms", the browser's history and the link). Use Forget to take it off the list.</li>
+    <li><b>Holding back:</b> the server can't change a clip, but it could leave one out, or keep sending one that was deleted.</li>
     <li><b>The page itself:</b> the encryption is only as trustworthy as this page's code, which is open to read on <a href="https://github.com/kevincgith/clipboard" target="_blank" rel="noopener noreferrer">GitHub</a>.</li>
     <li><b>Guessing:</b> someone holding a room's id and its stored data could try every possible code. There are about 95 trillion, and each guess is made deliberately slow, so this takes an enormous amount of computing (centuries for one high-end graphics card), but it isn't impossible for a determined, well-funded attacker.</li>
   </ul>
@@ -628,6 +638,9 @@
 <script>
 (() => {
   "use strict";
+  // Framed by another page: hidden, and nothing starts, so no paste, drop or
+  // tap reaches a room (see the script in <head>).
+  if (document.documentElement.classList.contains("framed")) return;
 
   // ---------- settings ----------
   // The room server: the clipboard-room Worker (worker/). On localhost the page
@@ -803,40 +816,64 @@
     keyCache.set(code, keys);
     return keys;
   }
-  // A random IV, then the ciphertext and tag. The room's id goes in as
-  // additional data, so nothing can be moved from one room to another.
-  async function seal(r, bytes) {
+  // A random IV, then the ciphertext and tag. What it's sealed with as
+  // additional data (`ad`, from AD below) says what it is and where it
+  // belongs: the room's id, so nothing can be moved from one room to
+  // another, and what the piece is (a clip's details, a clip's contents, a
+  // device's name, the room's name) with, for a clip, its own nonce. So the
+  // server can't pass one piece off as another: a clip's contents under
+  // another clip's details, a name as a clip, and so on. Anything sealed
+  // another way fails to decrypt.
+  const AD = {
+    meta: (r, nonce) => `${r.id}|clip-meta|${nonce}`,
+    body: (r, nonce) => `${r.id}|clip-body|${nonce}`,
+    name: r => `${r.id}|device-name`,
+    title: r => `${r.id}|room-title`,
+    // Before the above (to December 2026): the room's id alone, for
+    // everything. Still opened, so clips and names from then still show.
+    legacy: r => r.id,
+  };
+  async function seal(r, bytes, ad) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: te.encode(r.id) }, r.key, bytes));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: te.encode(ad) }, r.key, bytes));
     const out = new Uint8Array(12 + ct.byteLength);
     out.set(iv);
     out.set(ct, 12);
     return out;
   }
-  const unseal = async (r, bytes) =>
-    new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: te.encode(r.id) }, r.key, bytes.subarray(12)));
+  const unseal = async (r, bytes, ad) =>
+    new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: te.encode(ad) }, r.key, bytes.subarray(12)));
   function b64(bytes) {
     let s = "";
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(s);
   }
   const unb64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
-  const sealText = async (r, s) => b64(await seal(r, te.encode(s)));
-  const unsealText = async (r, s) => td.decode(await unseal(r, unb64(s)));
+  const sealText = async (r, s, ad) => b64(await seal(r, te.encode(s), ad));
+  const unsealText = async (r, s, ad) => td.decode(await unseal(r, unb64(s), ad));
+  // A device's name or the room's: sealed as `ad` says, or (from before)
+  // the old way.
+  async function unsealName(r, s, ad) {
+    try { return await unsealText(r, s, ad); } catch { return await unsealText(r, s, AD.legacy(r)); }
+  }
   // A device's name, decrypted ("" until a device has said). Sealed with it,
   // after a control character no name can hold, is the device's own random
   // id, so two devices of the same name can be told apart (see checkName).
+  const nameAndDev = (name, dev) => ({ name: cleanName(name) || "Someone", dev: typeof dev === "string" && /^[a-z0-9]{8}$/.test(dev) ? dev : "" });
   async function opened(r, s) {
     if (!s) return { name: "Someone", dev: "" };
     if (!r.names.has(s)) {
       let name = "", dev = "";
-      try { [name, dev = ""] = (await unsealText(r, s)).split("\u0001"); } catch {}
-      r.names.set(s, { name: cleanName(name) || "Someone", dev: /^[a-z0-9]{8}$/.test(dev) ? dev : "" });
+      try { [name, dev = ""] = (await unsealName(r, s, AD.name(r))).split("\u0001"); } catch {}
+      r.names.set(s, nameAndDev(name, dev));
     }
     return r.names.get(s);
   }
-  const nameOf = async (r, s) => (await opened(r, s)).name;
-  const devOf = async (r, s) => (await opened(r, s)).dev;
+  const sealedName = r => sealText(r, roomAs(r) + "\u0001" + myDev, AD.name(r));
+  // Whether a clip was sent from this device: by the device id sealed in
+  // it, or (sealed the old way) by the connection the server says it came
+  // from.
+  const isMine = (r, c) => c.bound ? c.dev === myDev : r.mine.has(c.from);
   // Binary messages, both ways: a 4-byte big-endian length, that much JSON,
   // then the body.
   function joinFrame(head, body) {
@@ -857,16 +894,29 @@
   // (which can make "…gpj.exe" read as "…exe.jpg").
   const cleanFileName = s => String(s || "").replace(/[\u0000-\u001f\u007f/\\]/g, " ").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, 200) || "file";
   // A clip as the server sent it, opened: text, a picture or a file.
+  // `bound`: sealed the current way, its details and contents each tied to
+  // its nonce, and who sent it (name and device id) inside its details, so
+  // the server can't change who sent it, nor pair it with another clip's
+  // contents. A clip sealed the old way (the room's id alone) is opened
+  // that way throughout, its sender as the server says.
+  const isNonce = n => typeof n === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(n);
   async function openClip(r, c, body) {
-    const meta = JSON.parse(await unsealText(r, c.meta));
+    let metaText = null;
+    if (isNonce(c.nonce)) { try { metaText = await unsealText(r, c.meta, AD.meta(r, c.nonce)); } catch {} }
+    const bound = metaText !== null;
+    if (!bound) metaText = await unsealText(r, c.meta, AD.legacy(r));
+    const meta = JSON.parse(metaText);
+    if (!meta || typeof meta !== "object") throw new Error("not a clip");
+    const bodyAd = bound ? AD.body(r, c.nonce) : AD.legacy(r);
+    const sender = bound ? nameAndDev(meta.by, meta.dev) : await opened(r, c.by);
     // `m`: the meta as sent (kept whole, so an edit changes only what it
     // means to); `sealed`, `stored`: as the server has it, to tell an edit
     // from the same clip sent again.
-    const base = { id: c.id, by: await nameOf(r, c.by), dev: await devOf(r, c.by), from: c.from, at: c.at, nonce: c.nonce, m: meta, sealed: c.meta, stored: c.size,
+    const base = { id: c.id, by: sender.name, dev: sender.dev, bound, from: c.from, at: c.at, nonce: c.nonce, m: meta, sealed: c.meta, stored: c.size,
       title: cleanTitle(meta.title), edited: Number.isSafeInteger(meta.edited) ? meta.edited : 0 };
-    if (meta.k === "text" && c.inline) return { ...base, kind: "text", text: td.decode(await unseal(r, body)) };
+    if (meta.k === "text" && c.inline) return { ...base, kind: "text", text: td.decode(await unseal(r, body, bodyAd)) };
     if (meta.k === "image" && c.inline && IMAGE_TYPES.includes(meta.mime)) {
-      const bytes = await unseal(r, body), blob = new Blob([bytes], { type: meta.mime });
+      const bytes = await unseal(r, body, bodyAd), blob = new Blob([bytes], { type: meta.mime });
       const dim = n => (Number.isInteger(n) && n > 0 && n < 30000 ? n : 0);
       // `original`: the nonce of the full-size photo, kept as a file, when
       // this is a smaller copy made to show it.
@@ -926,7 +976,7 @@
   // room, so it doesn't change back and forth).
   const roomAs = r => r?.as?.base === myName() ? r.as.name : myName();
   function announce(r) {
-    sealText(r, roomAs(r) + "\u0001" + myDev).then(name => { if (room === r) send({ t: "name", name }, true); });
+    sealedName(r).then(name => { if (room === r) send({ t: "name", name }, true); });
   }
   // Two devices of the same name in a room: the one that used it first keeps
   // it (its earliest clip; with no clips, the one online with the lower id),
@@ -1103,7 +1153,7 @@
       r.retry = 0;
       r.why = "";
       r.heard = Date.now();
-      sealText(r, roomAs(r) + "\u0001" + myDev).then(name => { if (r.ws === ws) try { ws.send(JSON.stringify({ t: "name", name })); } catch {} });
+      sealedName(r).then(name => { if (r.ws === ws) try { ws.send(JSON.stringify({ t: "name", name })); } catch {} });
       clearInterval(r.pingTimer);
       r.pingTimer = setInterval(() => {
         if (r.ws !== ws) return;
@@ -1145,7 +1195,7 @@
   // The room's name as the server keeps it (encrypted; "" for none).
   async function setRoomName(r, sealed) {
     let name = "";
-    if (typeof sealed === "string" && sealed) { try { name = cleanTitle(await unsealText(r, sealed)).slice(0, MAX_ROOM_NAME_CHARS); } catch {} }
+    if (typeof sealed === "string" && sealed) { try { name = cleanTitle(await unsealName(r, sealed, AD.title(r))).slice(0, MAX_ROOM_NAME_CHARS); } catch {} }
     r.title = name;
     nameRoom(r.code, name);
   }
@@ -1192,7 +1242,7 @@
         r.clips.set(c.id, c);
         r.syncing?.delete(c.id);
         if (c.nonce) settle(r, c.nonce);
-        if (fresh && !r.mine.has(c.from)) arrived(c);
+        if (fresh && !isMine(r, c)) arrived(c);
         break;
       }
       case "deleted":
@@ -1352,7 +1402,9 @@
     const sendItems = async items => {
       for (const it of items) {
         if (room !== r) return;
-        const frame = joinFrame({ t: "clip", nonce: it.nonce, meta: await sealText(r, JSON.stringify(it.meta)), inline: it.inline }, await seal(r, it.bytes));
+        // Who sent it goes inside its details, sealed with them.
+        const meta = { ...it.meta, by: roomAs(r), dev: myDev };
+        const frame = joinFrame({ t: "clip", nonce: it.nonce, meta: await sealText(r, JSON.stringify(meta), AD.meta(r, it.nonce)), inline: it.inline }, await seal(r, it.bytes, AD.body(r, it.nonce)));
         await pace(r);
         r.queued.delete(it.nonce);
         if (room === r) send({ t: "clip", nonce: it.nonce, frame, size: frame.byteLength, preview: it.preview });
@@ -1639,7 +1691,7 @@
     const sealed = new Uint8Array(got);
     let at = 0;
     for (const p of parts) { sealed.set(p, at); at += p.byteLength; }
-    try { return await unseal(r, sealed); } catch { throw new Error("That file couldn't be decrypted."); }
+    try { return await unseal(r, sealed, c.bound ? AD.body(r, c.nonce) : AD.legacy(r)); } catch { throw new Error("That file couldn't be decrypted."); }
   }
   // Handed to the browser to save. Always as plain bytes, whatever type
   // the sender gave: a browser that opened the file instead of saving it
@@ -1746,7 +1798,7 @@
   // sent it and when.
   function textExport(r, texts, missing) {
     const line = "-".repeat(40), out = [`${r.title || "Clipboard room"} (${fmtCode(r.code)})`, `Exported ${fullTime(Date.now())}: ${texts.length} text clip${texts.length === 1 ? "" : "s"}, oldest first.`, ""];
-    for (const c of texts) out.push(line, [c.title, r.mine.has(c.from) ? `${c.by} (this device)` : c.by, fullTime(c.at)].filter(Boolean).join(" · "), line, c.text, "");
+    for (const c of texts) out.push(line, [c.title, isMine(r, c) ? `${c.by} (this device)` : c.by, fullTime(c.at)].filter(Boolean).join(" · "), line, c.text, "");
     if (missing.length) out.push(line, "Not included:", ...missing.map(m => "- " + m), "");
     return out.join("\n");
   }
@@ -1861,7 +1913,7 @@
   // nobody else's picture can point its Full size (or its delete) at some
   // other file.
   const originalOf = c => c.original && room ? [...room.clips.values()].find(o => o.kind === "file" && o.original && o.nonce === c.original
-    && o.from === c.from && o.id < c.id && o.mime.startsWith("image/")) || null : null;
+    && o.bound === c.bound && (c.bound ? o.dev === c.dev : o.from === c.from) && o.id < c.id && o.mime.startsWith("image/")) || null : null;
   // A picture's extension, from its type (never from a name someone chose).
   const imageExt = mime => (String(mime).split("/")[1] || "").replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 8).toLowerCase() || "jpg";
   // The full-size original's name when saved: the picture's, with the
@@ -1884,7 +1936,7 @@
     // under it when; who sent it always at the top right. Every card has
     // the same two lines, so naming a clip doesn't move what's under it.
     const meta = el("div", "meta");
-    const mine = pending || room.mine.has(c.from);
+    const mine = pending || isMine(room, c);
     const who = mine ? "You" : c.by;
     const name = el("span", "mname"), time = el("span", "mtime");
     if (c.title) {
@@ -2165,8 +2217,14 @@
     const same = file ? meta.name === c.name : (meta.title || "") === c.title;
     if (same && !body) return "same";
     if (!isLive(r)) return toast("Not connected. Try again when the room is live.");
+    // Sealed the way the clip is: its details and contents must match. A clip
+    // from before that gets new contents moves to the current way, its sender
+    // (as known now) going inside; one keeping its old contents stays as it was.
+    const bind = c.bound || (!!body && isNonce(c.nonce));
+    if (bind && !c.bound) Object.assign(meta, { by: c.by, dev: isMine(r, c) ? myDev : c.dev });
+    const metaAd = bind ? AD.meta(r, c.nonce) : AD.legacy(r), bodyAd = bind ? AD.body(r, c.nonce) : AD.legacy(r);
     try {
-      const frame = joinFrame({ t: "edit", id: c.id, meta: await sealText(r, JSON.stringify(meta)) }, body ? await seal(r, body) : new Uint8Array(0));
+      const frame = joinFrame({ t: "edit", id: c.id, meta: await sealText(r, JSON.stringify(meta), metaAd) }, body ? await seal(r, body, bodyAd) : new Uint8Array(0));
       if (room !== r) return;
       send({ t: "edit", frame });
       return "sent";
@@ -2199,7 +2257,7 @@
     if (name === r.title) return;
     if (!isLive(r)) return toast("Not connected. Try again when the room is live.");
     try {
-      const sealed = name ? await sealText(r, name) : "";
+      const sealed = name ? await sealText(r, name, AD.title(r)) : "";
       if (room !== r) return;
       send({ t: "title", title: sealed });
       r.title = name; // the room sends it back to everyone, this device too
@@ -2290,7 +2348,7 @@
   // devices here that haven't sent anything yet; each with its latest name,
   // how many clips, and a colour (0-7).
   function senderGroups(r, clips) {
-    const mine = c => r.mine.has(c.from) || (!!c.dev && c.dev === myDev);
+    const mine = c => isMine(r, c) || (!!c.dev && c.dev === myDev);
     const byName = new Map();
     for (const c of clips) if (c.dev && !mine(c)) byName.set(c.by, "d:" + c.dev);
     const keyOf = c => mine(c) ? "me" : c.dev ? "d:" + c.dev : byName.get(c.by) || "n:" + c.by;

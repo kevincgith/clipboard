@@ -108,6 +108,9 @@ export default {
         // not JSON
       }
       if (!id) return json({ error: "bad room id" }, 400, h);
+      // A day's worth of rooms per address (each takes space, even empty).
+      if (!(await env.BUDGET.getByName("all").allowRoom(request.headers.get("CF-Connecting-IP") ?? "")))
+        return json({ error: "Too many rooms made from this network today. Try again tomorrow, or use one you have." }, 429, { "Retry-After": "3600", ...h });
       return (await env.ROOMS.getByName(id).create(id)) ? json({ ok: true }, 201, h) : json({ error: "taken" }, 409, h);
     }
 

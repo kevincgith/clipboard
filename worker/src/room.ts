@@ -14,6 +14,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { CHUNK_BYTES, joinFrame, parseClipFrame, parseEditFrame, parseOp, Refusal, type Clip, type ClipOp, type EditOp, type Op } from "./model";
 import type { Env } from "./index";
+import type { Answer } from "./budget";
 
 // Open connections per room.
 export const MAX_CONNECTIONS = 20;
@@ -62,10 +63,13 @@ interface Meta {
   title?: string;
 }
 
-// What each socket carries through hibernation.
+// What each socket carries through hibernation. `ip`: the device's network
+// address, so what it sends counts to that address's daily share (see
+// budget.ts); "" when not known. (Missing on sockets from before.)
 interface Conn {
   id: string;
   name: string;
+  ip?: string;
   tokens: number;
   at: number;
   strikes: number;
@@ -170,15 +174,16 @@ export class Room extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     if (!this.meta) return new Response("no such room", { status: 404 });
     const file = new URL(request.url).pathname.match(/\/files\/(\d+)$/);
-    return file ? this.download(Number(file[1])) : this.accept();
+    return file ? this.download(Number(file[1])) : this.accept(request);
   }
 
-  private async accept(): Promise<Response> {
+  private async accept(request: Request): Promise<Response> {
     const meta = this.meta!;
     if (this.ctx.getWebSockets().length >= MAX_CONNECTIONS) return new Response("this room is full", { status: 503 });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    const conn: Conn = { id: crypto.randomUUID().slice(0, 8), name: "", tokens: RATE_BURST, at: Date.now(), strikes: 0 };
+    const ip = request.headers.get("CF-Connecting-IP") ?? "";
+    const conn: Conn = { id: crypto.randomUUID().slice(0, 8), name: "", ip, tokens: RATE_BURST, at: Date.now(), strikes: 0 };
     server.serializeAttachment(conn);
     // The room, then each clip oldest first (one message each, so no message
     // gets too big), then "synced": the page now has all of it.
@@ -236,7 +241,7 @@ export class Room extends DurableObject<Env> {
       case "clip":
         return this.add(ws, conn, op);
       case "edit":
-        return this.edit(ws, op);
+        return this.edit(ws, conn, op);
       case "delete": {
         const gone = this.remove("id = ?", op.id);
         if (gone.length) this.broadcast({ t: "deleted", ids: gone });
@@ -269,7 +274,7 @@ export class Room extends DurableObject<Env> {
     // Room in Clipboard as a whole first (counted before this room makes
     // space by letting old clips go, so it errs on the safe side).
     const adds = size + op.meta.length + conn.name.length + (op.nonce?.length ?? 0) + CLIP_OVERHEAD;
-    const room = await this.reserve(this.totalBytes() + adds);
+    const room = await this.reserve(this.totalBytes() + adds, adds, conn);
     if (room !== true) return this.send(ws, { t: "error", message: room, nonce: op.nonce });
     // (Sent twice at once, from two sockets: the other one got here first.)
     if (op.nonce) {
@@ -300,13 +305,17 @@ export class Room extends DurableObject<Env> {
   }
 
   // Whether Clipboard as a whole has room for this one to hold `total`
-  // bytes: true, or what to tell the sender.
-  private async reserve(total: number): Promise<true | string> {
+  // bytes, `adds` more than now, sent by `conn`: true, or what to tell the
+  // sender.
+  private async reserve(total: number, adds: number, conn: Conn): Promise<true | string> {
+    let answer: Answer;
     try {
-      return (await this.budget.reserve(this.meta!.code, total)) || "Clipboard is out of space right now. Try something smaller, or try again later.";
+      answer = await this.budget.reserve(this.meta!.code, { total, adds, address: conn.ip ?? "", created: this.meta!.created });
     } catch {
       return "Couldn't save that just now. Try again.";
     }
+    if (answer === "quota") return "That's more than one network can send in a day. Try again tomorrow.";
+    return answer === true || "Clipboard is out of space right now. Try something smaller, or try again later.";
   }
 
   // Keep within the room's limits (MAX_CLIPS, MAX_ROOM_BYTES,
@@ -331,14 +340,14 @@ export class Room extends DurableObject<Env> {
   // A clip changed (its title, a file's name, or a text's or picture's
   // body): kept in its place, under its id, and sent again to everyone. When
   // it goes stays as it was: 7 days from when it was first posted.
-  private async edit(ws: WebSocket, op: EditOp) {
+  private async edit(ws: WebSocket, conn: Conn, op: EditOp) {
     const row = this.sql.exec<Row>("SELECT * FROM clips WHERE id = ?", op.id).toArray()[0];
     if (!row) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it." });
     if (op.body && !row.inline) return this.send(ws, { t: "error", message: "A file can be renamed, but not changed." });
     const size = op.body ? op.body.byteLength : row.size;
     const grows = size - row.size + (op.meta.length - row.meta.length);
     if (grows > 0) {
-      const room = await this.reserve(this.totalBytes() + grows);
+      const room = await this.reserve(this.totalBytes() + grows, grows, conn);
       if (room !== true) return this.send(ws, { t: "error", message: room });
     }
     // A rename leaves the size as it is now, not as it was read above: a big

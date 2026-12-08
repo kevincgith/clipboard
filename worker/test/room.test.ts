@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { describe, expect, it } from "vitest";
 import { joinFrame, MAX_FILE_BYTES, MAX_INLINE_BYTES, parseClipFrame, parseEditFrame, parseOp, Refusal, splitFrame, type Clip } from "../src/model";
 import { isAllowedOrigin, roomId } from "../src/index";
-import { MAX_TOTAL_BYTES } from "../src/budget";
+import { HELD_BACK_BYTES, MAX_BYTES_PER_ADDRESS, MAX_ROOMS_PER_ADDRESS, MAX_TOTAL_BYTES, NEW_ROOM_MS } from "../src/budget";
 import { BIG_CLIP_BYTES, CLIP_TTL_MS, MAX_CLIPS, MAX_INLINE_ROOM_BYTES, ROOM_OVERHEAD, ROOM_TTL_MS, upgrade } from "../src/room";
 
 const ORIGIN = "http://localhost:8791";
@@ -76,8 +76,8 @@ class Client {
   }
 }
 
-async function connect(id: string, name?: string) {
-  const res = await SELF.fetch(`${BASE}/rooms/${id}/ws`, { headers: { Upgrade: "websocket", Origin: ORIGIN } });
+async function connect(id: string, name?: string, ip?: string) {
+  const res = await SELF.fetch(`${BASE}/rooms/${id}/ws`, { headers: { Upgrade: "websocket", Origin: ORIGIN, ...(ip && { "CF-Connecting-IP": ip }) } });
   expect(res.status).toBe(101);
   const c = new Client(res.webSocket!);
   if (name) c.send({ t: "name", name });
@@ -339,18 +339,71 @@ describe("a room", () => {
     expect(clips[0].clip!.size).toBe(30); // the first is still there
   });
 
-  it("turns a clip away when Clipboard as a whole is full", async () => {
+  it("turns a clip away when Clipboard as a whole is full, keeping some back for rooms already in use", async () => {
     const id = await createRoom();
     const a = await connect(id);
     await a.synced();
     const budget = env.BUDGET.getByName("all");
-    await budget.record("full-up", MAX_TOTAL_BYTES - (await budgetOf()) - 1000);
+    // Full, as far as a room made today goes.
+    await budget.record("full-up", MAX_TOTAL_BYTES - HELD_BACK_BYTES - (await budgetOf()) - 1000);
     a.clip(pattern(2000), { nonce: "full-0001", inline: false });
     expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/out of space/), nonce: "full-0001" });
     expect(await chunkRows(id)).toBe(0);
     a.clip(pattern(500));
     expect((await a.next("clip")).clip!.size).toBe(500);
+    // A room made more than a day ago may use what's held back.
+    await runInDurableObject(env.ROOMS.getByName(id), async (instance, state) => {
+      const meta = (await state.storage.get<{ created: number }>("meta"))!;
+      meta.created -= NEW_ROOM_MS;
+      await state.storage.put("meta", meta);
+      (instance as unknown as { meta: unknown }).meta = meta;
+    });
+    a.clip(pattern(2000), { nonce: "full-0002", inline: false });
+    expect((await a.next("clip")).clip!.nonce).toBe("full-0002");
+    // And then that's full too.
     await budget.record("full-up", 0);
+    await budget.record("full-up", MAX_TOTAL_BYTES - (await budgetOf()) - 1000);
+    a.clip(pattern(2000), { nonce: "full-0003", inline: false });
+    expect((await a.next("error")).message).toMatch(/out of space/);
+    await budget.record("full-up", 0);
+  });
+
+  it("holds each network address to a day's worth of sending", async () => {
+    const id = await createRoom();
+    const a = await connect(id, undefined, "198.51.100.7");
+    const b = await connect(id, undefined, "198.51.100.8");
+    await a.synced();
+    await b.synced();
+    const budget = env.BUDGET.getByName("all");
+    // Most of a's day's worth already sent, from another room.
+    expect(await budget.reserve("elsewhere", { total: 1, adds: MAX_BYTES_PER_ADDRESS - 1000, address: "198.51.100.7", created: 0 })).toBe(true);
+    a.clip(pattern(500), { nonce: "quota-001" });
+    expect((await a.next("clip")).clip!.nonce).toBe("quota-001");
+    a.clip(pattern(2000), { nonce: "quota-002", inline: false });
+    expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/one network can send in a day/), nonce: "quota-002" });
+    // Another address isn't held to a's.
+    b.clip(pattern(2000), { nonce: "quota-003", inline: false });
+    expect((await b.next("clip", (m) => m.clip!.nonce === "quota-003")).clip!.size).toBe(2000);
+    // Nor is a rename that doesn't grow.
+    a.ws.send(joinFrame({ t: "edit", id: (await a.next("clip", (m) => m.clip!.nonce === "quota-003")).clip!.id, meta: "YQ==" }));
+    expect((await a.next("clip", (m) => m.clip!.meta === "YQ==")).clip!.nonce).toBe("quota-003");
+    await budget.record("elsewhere", 0);
+  });
+
+  it("lets each network address make only so many rooms a day", async () => {
+    const ip = "198.51.100.9";
+    const budget = env.BUDGET.getByName("all");
+    for (let i = 1; i < MAX_ROOMS_PER_ADDRESS; i++) expect(await budget.allowRoom(ip)).toBe(true);
+    const make = (from: string) =>
+      SELF.fetch(`${BASE}/rooms`, { method: "POST", headers: { Origin: ORIGIN, "CF-Connecting-IP": from }, body: JSON.stringify({ id: newId() }) });
+    expect((await make(ip)).status).toBe(201); // the last of the day's
+    const res = await make(ip);
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as { error: string }).error).toMatch(/today/);
+    expect((await make("198.51.100.10")).status).toBe(201);
+    // Yesterday's count doesn't stay.
+    await runInDurableObject(budget, (_, state) => state.storage.sql.exec("UPDATE addresses SET day = day - 1"));
+    expect((await make(ip)).status).toBe(201);
   });
 
   it("changes a clip in place for everyone: its meta, and an inline clip's body", async () => {
@@ -401,7 +454,7 @@ describe("a room", () => {
     // The budget's answer comes after the room has let the file's body go
     // (as its weekly check would).
     await runInDurableObject(env.ROOMS.getByName(id), (instance, state) => {
-      const room = instance as unknown as { reserve(total: number): Promise<true | string> };
+      const room = instance as unknown as { reserve(): Promise<true | string> };
       room.reserve = async () => {
         state.storage.sql.exec("UPDATE clips SET size = 0 WHERE id = ?", file.id);
         state.storage.sql.exec("DELETE FROM chunks WHERE clip = ?", file.id);

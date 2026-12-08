@@ -68,7 +68,10 @@ consistent and has no sockets; polling a database wouldn't be instant.)
   All rooms together keep to 3 GB (`src/budget.ts`): the
   account's 5 GB of Durable Object storage on the free plan is shared with marksix-pool and the MJ worker,
   and filling it would stop them saving too. A file that would go over is refused ("Clipboard is out of
-  space right now"). A clip over 5 MiB as stored (`BIG_CLIP_BYTES`: a file) has its body deleted 7 days
+  space right now"). So nobody can fill it for everyone: rooms made in the last day may use only the first
+  2.5 GB (the last 500 MB is kept for rooms already in use), and each network address may send 500 MiB
+  and make 50 rooms a day. The budget keeps addresses only as a hash with the day in it, and lets each
+  day's go the next day; a connection's address is read from `CF-Connecting-IP` when it opens. A clip over 5 MiB as stored (`BIG_CLIP_BYTES`: a file) has its body deleted 7 days
   after it was posted; the clip stays, with its encrypted meta and size 0, so pages can say it was removed
   to free up space. Smaller clips stay as long as the room. A room, with everything in it, is removed 30
   days after it was last opened or posted to (never while someone has it open).
