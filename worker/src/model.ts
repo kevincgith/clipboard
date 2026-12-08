@@ -55,6 +55,16 @@ export interface ClipOp {
   body: Uint8Array;
 }
 
+// A change to a clip already in the room: a new encrypted `meta` (a new
+// title or file name), and for an inline clip (text, a picture) optionally a
+// new encrypted body. `body` null: the body stays as it is.
+export interface EditOp {
+  t: "edit";
+  id: number;
+  meta: string;
+  body: Uint8Array | null;
+}
+
 export type Op = { t: "delete"; id: number } | { t: "clear" } | { t: "name"; name: string };
 
 // A change that can't be made; its message is shown to the person. `nonce`:
@@ -101,6 +111,20 @@ export function parseClipFrame(frame: ArrayBuffer): ClipOp | null {
   if (body.byteLength > (head.inline ? MAX_INLINE_BYTES : MAX_FILE_BYTES))
     throw new Refusal(head.inline ? "That's too big to send." : "Files can be up to 20 MB.", nonce);
   return { t: "clip", meta: head.meta, inline: head.inline, nonce, body };
+}
+
+// A binary message from a page: an edit, {t: "edit", id, meta} then the new
+// encrypted body, or nothing to keep the body. Null if it isn't one; throws a
+// Refusal for a body that's too small or too big.
+export function parseEditFrame(frame: ArrayBuffer): EditOp | null {
+  const parts = splitFrame(frame);
+  if (!parts) return null;
+  const { head, body } = parts;
+  if (head.t !== "edit" || !Number.isSafeInteger(head.id) || (head.id as number) <= 0 || !isBase64(head.meta, MAX_META_CHARS)) return null;
+  if (!body.byteLength) return { t: "edit", id: head.id as number, meta: head.meta, body: null };
+  if (body.byteLength < 28) throw new Refusal("That clip is empty.");
+  if (body.byteLength > MAX_INLINE_BYTES) throw new Refusal("That's too big to send.");
+  return { t: "edit", id: head.id as number, meta: head.meta, body };
 }
 
 // A JSON message from a page: an Op, or null if it isn't one.

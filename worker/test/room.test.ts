@@ -1,9 +1,9 @@
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { joinFrame, MAX_FILE_BYTES, MAX_INLINE_BYTES, parseClipFrame, parseOp, Refusal, splitFrame, type Clip } from "../src/model";
+import { joinFrame, MAX_FILE_BYTES, MAX_INLINE_BYTES, parseClipFrame, parseEditFrame, parseOp, Refusal, splitFrame, type Clip } from "../src/model";
 import { isAllowedOrigin, roomId } from "../src/index";
 import { MAX_TOTAL_BYTES } from "../src/budget";
-import { CLIP_TTL_MS, MAX_CLIPS, ROOM_TTL_MS, upgrade } from "../src/room";
+import { BIG_CLIP_BYTES, CLIP_TTL_MS, ROOM_TTL_MS, upgrade } from "../src/room";
 
 const ORIGIN = "http://localhost:8791";
 const BASE = "https://room.test";
@@ -129,6 +129,16 @@ describe("the model", () => {
     expect(refusal(joinFrame({ t: "clip", meta: META, inline: true }, new Uint8Array(MAX_INLINE_BYTES + 1)))!.message).toMatch(/too big/);
     expect(refusal(joinFrame({ t: "clip", meta: META, inline: false }, new Uint8Array(MAX_INLINE_BYTES + 1)))).toBeNull(); // a file may be bigger
     expect(refusal(joinFrame({ t: "clip", meta: META, inline: false }, new Uint8Array(MAX_FILE_BYTES + 1)))!.message).toMatch(/up to 20 MB/);
+  });
+
+  it("reads an edit: a new meta, and a new body or none", () => {
+    expect(parseEditFrame(joinFrame({ t: "edit", id: 4, meta: "bWV0YQ==" }))).toEqual({ t: "edit", id: 4, meta: "bWV0YQ==", body: null });
+    expect(parseEditFrame(joinFrame({ t: "edit", id: 4, meta: "bWV0YQ==" }, new Uint8Array(40)))!.body!.byteLength).toBe(40);
+    expect(parseEditFrame(joinFrame({ t: "edit", id: 0, meta: "bWV0YQ==" }))).toBeNull();
+    expect(parseEditFrame(joinFrame({ t: "edit", id: 4, meta: "not base64!" }))).toBeNull();
+    expect(parseEditFrame(joinFrame({ t: "clip", meta: "bWV0YQ==", inline: true }, new Uint8Array(40)))).toBeNull();
+    expect(() => parseEditFrame(joinFrame({ t: "edit", id: 4, meta: "bWV0YQ==" }, new Uint8Array(10)))).toThrow(Refusal);
+    expect(() => parseEditFrame(joinFrame({ t: "edit", id: 4, meta: "bWV0YQ==" }, new Uint8Array(MAX_INLINE_BYTES + 1)))).toThrow(Refusal);
   });
 
   it("reads names, deletes and clears, and nothing else", () => {
@@ -262,19 +272,19 @@ describe("a room", () => {
     expect(one.id).toBeLessThan(file.id);
   });
 
-  it(`keeps only the newest ${MAX_CLIPS} clips`, async () => {
+  it("keeps any number of clips", async () => {
     const id = await createRoom();
     const a = await connect(id);
     const b = await connect(id); // two devices, so neither goes over its own rate
     await a.synced();
     await b.synced();
-    for (let i = 0; i <= MAX_CLIPS; i++) {
+    for (let i = 0; i < 36; i++) {
       (i % 2 ? b : a).clip(pattern(30 + i));
       await a.next("clip");
     }
     const clips = await (await connect(id)).synced();
-    expect(clips).toHaveLength(MAX_CLIPS);
-    expect(clips[0].clip!.size).toBe(31); // the first (30 bytes) went
+    expect(clips).toHaveLength(36);
+    expect(clips[0].clip!.size).toBe(30); // the first is still there
   });
 
   it("turns a clip away when Clipboard as a whole is full", async () => {
@@ -289,6 +299,45 @@ describe("a room", () => {
     a.clip(pattern(500));
     expect((await a.next("clip")).clip!.size).toBe(500);
     await budget.record("full-up", 0);
+  });
+
+  it("changes a clip in place for everyone: its meta, and an inline clip's body", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    const b = await connect(id);
+    await a.synced();
+    await b.synced();
+    const before = await budgetOf();
+    const edit = (clip: number, meta: string, body = new Uint8Array(0)) => a.ws.send(joinFrame({ t: "edit", id: clip, meta }, body));
+    a.clip(pattern(100));
+    const text = (await b.next("clip")).clip!;
+    a.clip(pattern(3000), { inline: false });
+    const file = (await b.next("clip")).clip!;
+    // A new title only: the body stays.
+    edit(text.id, "dGl0bGVk");
+    const renamed = await b.next("clip", (m) => m.clip!.id === text.id);
+    expect(renamed.clip).toMatchObject({ id: text.id, meta: "dGl0bGVk", size: 100, at: text.at });
+    expect([...renamed.body!]).toEqual([...pattern(100)]);
+    // A new body: kept, its size counted.
+    edit(text.id, "ZWRpdGVk", pattern(250));
+    const changed = await b.next("clip", (m) => m.clip!.id === text.id && m.clip!.meta === "ZWRpdGVk");
+    expect(changed.clip!.size).toBe(250);
+    expect([...changed.body!]).toEqual([...pattern(250)]);
+    expect(await budgetOf()).toBe(before + 3250);
+    // A file can be renamed, not changed.
+    edit(file.id, "cmVuYW1lZA==");
+    expect((await b.next("clip", (m) => m.clip!.id === file.id)).clip!.meta).toBe("cmVuYW1lZA==");
+    expect(await (await download(id, file.id)).arrayBuffer()).toEqual(pattern(3000).buffer);
+    edit(file.id, "cmVuYW1lZA==", pattern(100));
+    expect((await a.next("error")).message).toMatch(/renamed, but not changed/);
+    // Still one of each, in their places.
+    const clips = await (await connect(id)).synced();
+    expect(clips.map((m) => [m.clip!.id, m.clip!.meta])).toEqual([[text.id, "ZWRpdGVk"], [file.id, "cmVuYW1lZA=="]]);
+    // A clip that's gone.
+    b.send({ t: "delete", id: text.id });
+    await a.next("deleted");
+    edit(text.id, "bGF0ZQ==");
+    expect((await a.next("error")).message).toMatch(/gone/);
   });
 
   it("refuses what it can't take, says why, and stays open", async () => {
@@ -312,29 +361,46 @@ describe("a room", () => {
     expect((await a.next("error")).message).toMatch(/Slow down/);
   });
 
-  it("deletes clips 7 days after they're posted", async () => {
+  it("empties a big file a week after it's posted, leaving a note; keeps small clips", async () => {
     const id = await createRoom();
     const a = await connect(id);
     await a.synced();
-    a.clip(pattern(100), { inline: false });
+    a.clip(pattern(100)); // text: kept
+    const text = (await a.next("clip")).clip!;
+    a.clip(pattern(3000), { inline: false }); // a small file: kept
     await a.next("clip");
+    a.clip(pattern(BIG_CLIP_BYTES + 1), { inline: false }); // a big file
+    const big = (await a.next("clip")).clip!;
     const stub = env.ROOMS.getByName(id);
     await age(id, CLIP_TTL_MS - 60_000);
     await runDurableObjectAlarm(stub);
-    expect(await (await connect(id)).synced()).toHaveLength(1);
+    expect((await (await connect(id)).synced()).map((m) => m.clip!.size)).toEqual([100, 3000, BIG_CLIP_BYTES + 1]);
     await age(id, 120_000);
     await runDurableObjectAlarm(stub);
-    expect((await a.next("deleted")).ids).toHaveLength(1);
-    expect(await (await connect(id)).synced()).toEqual([]);
-    expect(await chunkRows(id)).toBe(0);
+    // Everyone is told: the clip stays, its meta (its name) too, with nothing in it.
+    const note = await a.next("clip", (m) => m.clip!.id === big.id);
+    expect(note.clip).toMatchObject({ id: big.id, meta: big.meta, size: 0 });
+    expect((await download(id, big.id)).status).toBe(404);
+    const clips = await (await connect(id)).synced();
+    expect(clips.map((m) => [m.clip!.id, m.clip!.size])).toEqual([[text.id, 100], [text.id + 1, 3000], [big.id, 0]]);
+    expect(await chunkRows(id)).toBe(1); // the small file's one row
+    // Older still: the small ones stay while the room is in use.
+    await age(id, CLIP_TTL_MS * 3);
+    await runDurableObjectAlarm(stub);
+    expect(await (await connect(id)).synced()).toHaveLength(3);
   });
 
-  it("removes an empty room 30 days after it was last used, but not while it's open", async () => {
+  it("removes a room and everything in it 30 days after it was last used, but not while it's open", async () => {
     const id = await createRoom();
     const stub = env.ROOMS.getByName(id);
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     const a = await connect(id);
     await a.synced();
+    a.clip(pattern(100));
+    a.clip(pattern(3000), { inline: false });
+    await a.next("clip");
+    await a.next("clip");
+    const before = await budgetOf();
     await age(id, ROOM_TTL_MS + 60_000);
     await runDurableObjectAlarm(stub);
     expect(await exists(id)).toBe(true); // still open
@@ -342,6 +408,7 @@ describe("a room", () => {
     await new Promise((r) => setTimeout(r, 50));
     await runDurableObjectAlarm(stub);
     expect(await exists(id)).toBe(false);
+    expect(await budgetOf()).toBe(before - 3100);
     expect(await runDurableObjectAlarm(stub)).toBe(false);
     await runInDurableObject(stub, async (_, state) => expect([...(await state.storage.list()).keys()]).toEqual([]));
   });

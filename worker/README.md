@@ -42,6 +42,10 @@ consistent and has no sockets; polling a database wouldn't be instant.)
     (files; up to 20 MiB) are kept in 1 MiB rows (a row can be at most 8 MB; a message the room receives
     at most 32 MiB) and downloaded on request.
   - `{"t":"name","name"}` the device's name, encrypted (base64).
+  - an edit, as a binary message: `{"t":"edit","id","meta"}` then a new encrypted body, or none to keep
+    the body. It replaces the clip's meta (a title, or a file's name) and, for an inline clip, its body,
+    in place and under the same id; everyone is sent the clip again. A file can be renamed, not changed.
+    When it goes is unchanged.
   - `{"t":"delete","id"}` and `{"t":"clear"}`.
 - Every device, the sender included, then gets each clip as a binary message
   `{"t":"clip","clip":{id, meta, inline, size, by, from, at, nonce}}` plus the body when it's inline;
@@ -57,11 +61,13 @@ consistent and has no sockets; polling a database wouldn't be instant.)
 - Only pages in `ALLOWED_ORIGINS` (and localhost) may use it. Per address, 10 rooms a minute may be made
   and 30 lookups or connections a minute opened; each connection may send bursts of 20, then 3 a
   second. Up to 20 connections per room.
-- A room keeps its newest 30 clips, 500 MB in all. All rooms together keep to 3 GB (`src/budget.ts`): the
+- A room keeps any number of clips, up to 500 MB in all (past that its oldest go). All rooms together keep to 3 GB (`src/budget.ts`): the
   account's 5 GB of Durable Object storage on the free plan is shared with marksix-pool and the MJ worker,
   and filling it would stop them saving too. A file that would go over is refused ("Clipboard is out of
-  space right now"). A clip is deleted 7 days after it was posted; a room
-  with no clips left, 30 days after it was last opened or posted to (never while someone has it open).
+  space right now"). A clip over 5 MiB as stored (`BIG_CLIP_BYTES`: a file) has its body deleted 7 days
+  after it was posted; the clip stays, with its encrypted meta and size 0, so pages can say it was removed
+  to free up space. Smaller clips stay as long as the room. A room, with everything in it, is removed 30
+  days after it was last opened or posted to (never while someone has it open).
 
 ## Local development
 
