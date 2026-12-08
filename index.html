@@ -348,6 +348,9 @@
   .grid .clip .txt { font-size: var(--fs-sm); }
   .grid .clip pre.txt { font-size: var(--fs-xs); padding: 8px 10px; min-height: 100%; }
   .grid .clip.k-text .body { cursor: pointer; }
+  /* Reached with Tab: the ring goes round the card (the text's fade would hide its own). */
+  .grid .clip.k-text > .body:focus-visible { outline: none; }
+  .grid .clip.k-text:has(> .body:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   .grid .clip.k-text:not(.open) .body { mask-image: linear-gradient(#000 70%, transparent); -webkit-mask-image: linear-gradient(#000 70%, transparent); }
   /* The whole picture, fitted into the card's box (no cropping), on a soft
      backdrop where its shape leaves room. */
@@ -742,7 +745,8 @@
       $("askNo").onclick = () => done(false);
       dlg.oncancel = e => { e.preventDefault(); done(false); };
       dlg.showModal();
-      $("askOk").focus();
+      // A destructive choice is never the one Enter or Space picks.
+      (destructive ? $("askNo") : $("askOk")).focus();
     });
   }
   const store = {
@@ -1215,6 +1219,7 @@
         await setRoomName(r, msg.title);
         break;
       case "title":
+        r.titleAnswered?.();
         await setRoomName(r, msg.title);
         break;
       case "synced": {
@@ -1237,7 +1242,7 @@
             card.classList.add("stale");
             card.staleClips = [...(card.staleClips || []), old];
             card.querySelector(".editor .changed")?.removeAttribute("hidden");
-          } else { forgetUrl(old); card?.remove(); clipEls.delete("c" + c.id); }
+          } else { card?.answered?.(); forgetUrl(old); card?.remove(); clipEls.delete("c" + c.id); }
         }
         r.clips.set(c.id, c);
         r.syncing?.delete(c.id);
@@ -1258,18 +1263,23 @@
         break;
       case "error":
         if (msg.nonce) settle(r, msg.nonce);
+        else dispatchEvent(new Event("roomrefused")); // (an edit, the room's name: see whenAnswered)
         if (msg.message) toast(msg.message);
         break;
       default:
         return;
     }
-    if (room === r) render();
+    // While the room sends what it has, each clip as it comes would mean
+    // drawing the whole list once per clip: drawn a few times a second
+    // instead, and at once at "synced".
+    if (room === r) (r.syncing && msg.t === "clip" ? renderSoon() : render());
   }
   // The connection is over, or was never let in: find out why if it was
   // turned away, and try again.
   async function lost(r, ws, opened) {
     if (r.ws !== ws) return;
     r.ws = null;
+    dispatchEvent(new Event("roomlost"));
     clearInterval(r.pingTimer);
     r.status = "offline";
     r.syncing = null;
@@ -1979,7 +1989,7 @@
       img.alt = `Image from ${mine ? "you" : c.by}`;
       if (c.w && c.h) { img.width = c.w; img.height = c.h; }
       pic.append(img);
-      pic.onclick = () => { $("viewerImg").src = img.src; $("viewer").showModal(); };
+      pic.onclick = () => { $("viewerImg").src = img.src; $("viewerImg").alt = img.alt; $("viewer").showModal(); };
       body.append(pic);
       // Its size, in a corner of the picture: in the grid, where the line
       // under it isn't shown. (The full-size photo's, when there is one.)
@@ -2006,9 +2016,18 @@
       // In the grid a card shows only the start of the text: tapping it
       // opens the whole clip in place, and again closes it. (Not when the
       // tap was on its link, or ended a selection.)
+      const toggle = () => { if (card.classList.toggle("open")) card.scrollIntoView({ block: "nearest" }); };
       body.onclick = e => {
         if (!isGrid() || e.target.closest("a, button") || String(getSelection())) return;
-        if (card.classList.toggle("open")) card.scrollIntoView({ block: "nearest" });
+        toggle();
+      };
+      // From the keyboard too: in the grid, Tab reaches it and Enter or
+      // Space opens and closes it.
+      gridStop(body);
+      body.onkeydown = e => {
+        if (!isGrid() || e.target !== body || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        toggle();
       };
       const lines = c.text.split("\n").length, bytes = utf8Bytes(c.text);
       if (c.text.length > FOLD_CHARS || lines > FOLD_LINES) {
@@ -2154,6 +2173,8 @@
     row.append(no, ok);
     form.append(row);
     const done = () => {
+      card.answered?.();
+      card.answered = null;
       form.remove();
       card.classList.remove("editing", "saving");
       if (!wasOpen) card.classList.remove("open");
@@ -2183,7 +2204,16 @@
         ok.disabled = no.disabled = name.disabled = true;
         if (area) area.disabled = true;
         ok.textContent = "Saving...";
-        setTimeout(() => { if (form.isConnected) done(); }, 8000);
+        // Not answered (refused, the line dropped, or nothing back in
+        // time): the editor comes back as it was, so nothing typed is lost.
+        card.answered = whenAnswered(why => {
+          if (!form.isConnected || !card.classList.contains("saving")) return;
+          card.classList.remove("saving");
+          ok.disabled = no.disabled = name.disabled = false;
+          if (area) area.disabled = false;
+          ok.textContent = "Save";
+          if (why !== "refused") toast(why === "lost" ? "The connection dropped before that was saved. Try again." : "The room didn't answer, so that wasn't saved. Try again.");
+        });
       }
     };
     const name0 = name.value, text0 = area ? area.value : null;
@@ -2233,6 +2263,25 @@
     }
   }
 
+  // Something sent that the room answers by sending it back (an edit, the
+  // room's name). `fail(why)` if it isn't: "refused" (the room said why, in
+  // a toast already), "lost" (the line dropped) or "timeout". Returns what to
+  // call when it's back.
+  function whenAnswered(fail, ms = 8000) {
+    const ac = new AbortController();
+    const end = why => {
+      if (ac.signal.aborted) return;
+      ac.abort();
+      clearTimeout(timer);
+      if (why) fail(why);
+    };
+    const timer = setTimeout(() => end("timeout"), ms);
+    addEventListener("roomrefused", () => end("refused"), { signal: ac.signal });
+    addEventListener("roomlost", () => end("lost"), { signal: ac.signal });
+    addEventListener("roomclosed", () => end(""), { signal: ac.signal });
+    return () => end("");
+  }
+
   // Naming the room: in place, in the room's header. Enter (or tapping
   // away) saves; Escape puts it back.
   let renamingRoom = false;
@@ -2260,7 +2309,17 @@
       const sealed = name ? await sealText(r, name, AD.title(r)) : "";
       if (room !== r) return;
       send({ t: "title", title: sealed });
-      r.title = name; // the room sends it back to everyone, this device too
+      // Shown now; the room sends it back to everyone, this device too. If
+      // it doesn't, the name goes back to what it was.
+      const prev = r.title;
+      r.title = name;
+      r.titleAnswered?.();
+      r.titleAnswered = whenAnswered(why => {
+        if (room !== r || r.title !== name) return;
+        r.title = prev;
+        render();
+        if (why !== "refused") toast("The room's name wasn't saved. Try again.");
+      });
       render();
     } catch { toast("Couldn't save that. Try again."); }
   }
@@ -2282,6 +2341,8 @@
   let view = store.get(VIEW_KEY, "grid");
   if (!Object.hasOwn(VIEWS, view)) view = "grid";
   const isGrid = () => view !== "list";
+  // A grid text card's text: a stop for Tab in the grid, not in the list.
+  const gridStop = b => { if (isGrid()) b.tabIndex = 0; else b.removeAttribute("tabindex"); };
   function showView() {
     const [ico, name] = VIEWS[view], b = $("viewBtn");
     clipsEl.classList.toggle("grid", isGrid());
@@ -2291,6 +2352,7 @@
     b.setAttribute("aria-label", `Layout: ${name}. Change it`);
     // Opened cards close, except one being edited: its editor needs the room.
     for (const e of clipsEl.querySelectorAll(".clip.open:not(.editing)")) e.classList.remove("open");
+    for (const e of clipsEl.querySelectorAll(".clip.k-text > .body")) gridStop(e);
   }
   $("viewBtn").onclick = () => {
     view = { grid: "fill", fill: "list", list: "grid" }[view];
@@ -2376,7 +2438,13 @@
   $("sortSel").onchange = e => { sort = e.target.value; store.set(SORT_KEY, sort); if (room) render(); };
 
   const STATUS = { live: ["on", "Live"], connecting: ["wait", "Connecting"], reconnecting: ["wait", "Reconnecting"], offline: ["off", "Offline"], gone: ["off", "Room closed"] };
+  let renderTimer = 0;
+  function renderSoon() {
+    if (!renderTimer) renderTimer = setTimeout(render, 250);
+  }
   function render() {
+    clearTimeout(renderTimer);
+    renderTimer = 0;
     homeEl.hidden = !!room;
     roomEl.hidden = !room;
     $("backBtn").hidden = !room;
