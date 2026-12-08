@@ -248,11 +248,14 @@
   .clip.new { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 60%, var(--card)); transition: none; animation: enter .3s ease-out; }
   @keyframes enter { from { opacity: 0; transform: translateY(-6px); } }
   .clip.pending { opacity: .65; }
-  .clip .meta { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); min-height: var(--h-sm); margin-bottom: 4px; }
+  .clip .meta { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); margin: 2px 4px 8px 0; }
   .clip .meta svg.i { width: 14px; height: 14px; }
   .clip .meta b { color: var(--text); font-weight: 600; }
   .clip .meta .sep { color: var(--faint); }
   .clip .acts { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+  .clip .bottom { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .clip .bottom .foot { flex: 1; min-width: 0; margin: 0; }
+  .clip .bottom:empty, .clip.pending .bottom .acts:empty { display: none; }
   .clip .copy { gap: 6px; }
   .clip .copy.done { color: var(--hit); border-color: var(--hit); }
   .clip .body { margin-right: 4px; }
@@ -276,11 +279,7 @@
   .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 6px 10px 54px 12px; }
   .grid .clip .meta { align-items: flex-start; min-height: 0; margin: 4px 0 6px; min-width: 0; }
   /* A long title gives way ("…"), never who sent it. */
-  .grid .clip .meta .mname { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }
-  .grid .clip .meta .mname > * { flex: none; }
-  .grid .clip .meta .mname .ctitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .grid .clip .meta .mname .by { max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
-  .grid .clip .meta .mname > b:only-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .grid .clip .meta .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grid .clip .acts { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: 0; }
   .grid .clip .acts .copy { order: -1; flex: 1; min-width: 0; padding: 0 8px; margin-right: 4px; }
   /* Copy is a card's main action in the grid: the widest button along its
@@ -295,7 +294,7 @@
   .grid .clip .acts .icon { width: 34px; }
   .grid .clip:not(.open) .meta .ed { display: none; }
   @media (max-width: 340px) { .clips.grid { grid-template-columns: minmax(0, 1fr); } }
-  .grid .clip.open .meta .mname { display: block; white-space: normal; }
+  .grid .clip.open .meta .mname { white-space: normal; }
   .grid .clip .acts .full { order: 0; flex: none; width: var(--h-sm); padding: 0; margin: 0; gap: 0; font-size: 0; border-color: transparent; color: var(--muted); }
   .grid .clip.has-orig .acts .save { display: none; }
   .grid .clip .body { flex: 1; min-height: 0; margin: 0; overflow: hidden; border-radius: var(--r-md); }
@@ -354,9 +353,14 @@
   .grid .clip.editing.k-image .body { flex: none; height: 9rem; }
   .roomnameinput { order: 0; flex-basis: 100%; height: var(--h-sm) !important; font-size: var(--fs-lg); font-weight: 700; }
   /* A clip's top line: its title (or who sent it), and under it when. */
-  .clip .meta > svg.i { flex: none; align-self: flex-start; margin-top: 2px; }
   .clip .meta .mtext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
-  .clip .meta .mname { overflow-wrap: anywhere; }
+  .clip .meta .mname { overflow-wrap: anywhere; color: var(--text); }
+  .clip .meta .kind { color: var(--faint); font-weight: 500; }
+  .clip .meta .mtop { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .clip .meta .mtop .mname { flex: 1; min-width: 0; }
+  .clip .meta .sender { display: flex; align-items: center; gap: 5px; align-self: flex-start; flex: 0 1 auto; max-width: 55%; min-width: 0; margin-left: auto; white-space: nowrap; color: var(--muted); }
+  .clip .meta .sender svg.i { flex: none; }
+  .clip .meta .sender b { overflow: hidden; text-overflow: ellipsis; }
   .clip .meta .mtime { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .clip .meta .mtime .lead { display: none; }
   .clip .meta .sep { margin: 0 4px; }
@@ -887,7 +891,7 @@
     if (room) closeRoom();
     const mine = store.get(MINE_KEY + code, []);
     const r = room = { code, title: recentRooms().find(x => x.code === code)?.name || "", key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
-      mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(),
+      mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(), queued: new Set(), sentFiles: new Map(),
       inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0 };
     rememberRoom(code);
     clipEls.clear();
@@ -1165,6 +1169,7 @@
       for (const it of items) {
         const frame = joinFrame({ t: "clip", nonce: it.nonce, meta: await sealText(r, JSON.stringify(it.meta)), inline: it.inline }, await seal(r, it.bytes));
         await pace(r);
+        r.queued.delete(it.nonce);
         if (room === r) send({ t: "clip", nonce: it.nonce, frame, size: frame.byteLength, preview: it.preview });
       }
     };
@@ -1174,10 +1179,23 @@
     if (!room || !unlocked()) return false;
     if (!text.trim()) { toast("There's nothing to send."); return false; }
     if (utf8Bytes(text) > MAX_TEXT_BYTES) { toast(`That's ${fmtBytes(utf8Bytes(text))}: text can be up to 256 KB.`); return false; }
-    enqueue(async () => [{ nonce: nonce(), meta: { k: "text" }, bytes: te.encode(text), inline: true, preview: { kind: "text", text } }]);
-    return true;
+    const n = nonce();
+    room.queued.add(n); // waiting its turn to go
+    enqueue(async () => [{ nonce: n, meta: { k: "text" }, bytes: te.encode(text), inline: true, preview: { kind: "text", text } }]);
+    return n;
   }
   const readFile = async f => { try { return await blobBytes(f); } catch { throw new Error("That file couldn't be read."); } };
+  // A file or picture sent again while the first is still in the room (or
+  // on its way) is skipped: pressing paste over and over, or dropping the
+  // same file twice, sends it once. Known by its contents (a SHA-256 kept
+  // on this device only, for this visit), not its name.
+  const fingerprint = async bytes => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(b => b.toString(16).padStart(2, "0")).join("");
+  const stillThere = (r, n) => r.queued.has(n) || r.outbox.has(n) || [...r.clips.values()].some(c => c.nonce === n);
+  async function notSentYet(r, bytes, name) {
+    const key = await fingerprint(bytes), n = r.sentFiles.get(key);
+    if (n && stillThere(r, n)) { toast(name ? `"${name}" is already in the room.` : "That's already in the room."); return null; }
+    return key;
+  }
   const fileItem = async (f, extra = {}) => {
     const name = cleanFileName(f.name || extra.name), mime = f.type || "";
     return { nonce: nonce(), meta: { k: "file", name, mime, ...(extra.original && { original: true }) }, bytes: await readFile(f), inline: false,
@@ -1188,26 +1206,34 @@
   // picture links to it). A picture the browser can't open goes as a file.
   function sendImage(blob) {
     if (!room || !unlocked()) return;
+    const r = room;
     enqueue(async () => {
-      let img;
-      try { img = await prepareImage(blob); }
-      catch (e) {
-        if (e && e.unreadable && !IMAGE_TYPES.includes(blob.type) && blob.size && blob.size <= MAX_FILE_BYTES) return [await fileItem(blob)];
-        throw e;
-      }
-      const items = [], meta = { k: "image", mime: img.mime, w: img.w, h: img.h, ...(blob.name && { name: cleanFileName(blob.name) }) };
-      if (img.shrunk && blob.size <= MAX_FILE_BYTES) {
-        const ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "");
-        const orig = await fileItem(blob, { name: `photo.${ext}`, original: true });
-        items.push(orig);
-        meta.original = orig.nonce;
-        meta.osize = blob.size;
-      }
-      const shown = new Blob([img.bytes], { type: img.mime });
-      items.push({ nonce: nonce(), meta, bytes: img.bytes, inline: true,
-        preview: { kind: "image", mime: img.mime, w: img.w, h: img.h, size: img.bytes.byteLength, blob: shown, url: URL.createObjectURL(shown), osize: meta.osize || 0 } });
+      const key = await notSentYet(r, await readFile(blob), blob.name && blob.name !== "image.png" ? cleanFileName(blob.name) : "");
+      if (!key) return [];
+      const items = await imageItems(blob);
+      r.sentFiles.set(key, items[items.length - 1].nonce); // the one shown
       return items;
     });
+  }
+  async function imageItems(blob) {
+    let img;
+    try { img = await prepareImage(blob); }
+    catch (e) {
+      if (e && e.unreadable && !IMAGE_TYPES.includes(blob.type) && blob.size && blob.size <= MAX_FILE_BYTES) return [await fileItem(blob)];
+      throw e;
+    }
+    const items = [], meta = { k: "image", mime: img.mime, w: img.w, h: img.h, ...(blob.name && { name: cleanFileName(blob.name) }) };
+    if (img.shrunk && blob.size <= MAX_FILE_BYTES) {
+      const ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "");
+      const orig = await fileItem(blob, { name: `photo.${ext}`, original: true });
+      items.push(orig);
+      meta.original = orig.nonce;
+      meta.osize = blob.size;
+    }
+    const shown = new Blob([img.bytes], { type: img.mime });
+    items.push({ nonce: nonce(), meta, bytes: img.bytes, inline: true,
+      preview: { kind: "image", mime: img.mime, w: img.w, h: img.h, size: img.bytes.byteLength, blob: shown, url: URL.createObjectURL(shown), osize: meta.osize || 0 } });
+    return items;
   }
   // Any file: the room keeps it, and the other devices download it when
   // someone taps Download.
@@ -1216,7 +1242,14 @@
     const what = file.name ? `"${cleanFileName(file.name)}"` : "That file";
     if (!file.size) return toast(`${what} is empty (or a folder).`);
     if (file.size > MAX_FILE_BYTES) return toast(`${what} is over the ${MAX_FILE_BYTES / 1024 / 1024} MB limit.`);
-    enqueue(async () => [await fileItem(file)]);
+    const r = room;
+    enqueue(async () => {
+      const item = await fileItem(file);
+      const key = await notSentYet(r, item.bytes, item.meta.name);
+      if (!key) return [];
+      r.sentFiles.set(key, item.nonce);
+      return [item];
+    });
   }
   // A picked, pasted or dropped file: a picture is shown in the room (and
   // made smaller if need be); anything else goes as a file.
@@ -1283,6 +1316,12 @@
   // Paste anywhere: an image is sent at once; text is sent at once too,
   // unless it's being pasted into a text box (the composer: to edit before
   // sending).
+  // Holding ⌘V / Ctrl+V down repeats the key, and every repeat would paste
+  // (and send) again: only the first press counts, outside text boxes.
+  document.addEventListener("keydown", e => {
+    if (e.repeat && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && room
+      && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+  });
   document.addEventListener("paste", e => {
     if (!room || $("ask").open || room.status === "gone") return;
     const dt = e.clipboardData;
@@ -1290,8 +1329,20 @@
     if (dt.files.length) { e.preventDefault(); sendFiles(dt.files); return; }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const text = dt.getData("text/plain");
-    if (text) { e.preventDefault(); if (sendText(text)) sentToast(); }
+    if (!text) return;
+    e.preventDefault();
+    pasteText(text);
   });
+  // Text pasted onto the page (or with Paste) goes at once; the same text
+  // pasted again while the first is still in the room is skipped (as with
+  // files). Typed text and Send are never skipped.
+  function pasteText(text) {
+    const r = room, last = r?.lastPasted;
+    if (!r) return;
+    if (last && last.text === text && stillThere(r, last.nonce)) return toast("That's already in the room.");
+    const n = sendText(text);
+    if (n) { r.lastPasted = { text, nonce: n }; sentToast(); }
+  }
   // The text box grows with what's in it (up to its max-height).
   function sizeText() {
     textEl.style.height = "auto";
@@ -1323,15 +1374,12 @@
         }
         for (const item of items) {
           if (item.types.includes("text/plain")) {
-            const text = await (await item.getType("text/plain")).text();
-            if (sendText(text)) sentToast();
-            return;
+            return pasteText(await (await item.getType("text/plain")).text());
           }
         }
         return toast("Your clipboard is empty.");
       }
-      const text = await navigator.clipboard.readText();
-      if (sendText(text)) sentToast();
+      pasteText(await navigator.clipboard.readText());
     } catch {
       toast("The browser didn't let the page read the clipboard. Paste into the box instead.");
     }
@@ -1475,11 +1523,21 @@
   // The full-size original a picture links to, if it's in the room.
   const originalOf = c => c.original && room ? [...room.clips.values()].find(o => o.kind === "file" && o.nonce === c.original) || null : null;
 
+  // A clip's card: its top (title, who, when), what it is, and along the
+  // bottom its size and its buttons.
   function clipEl(c, pending) {
+    const card = clipCard(c, pending), acts = card.querySelector(".acts"), foot = card.querySelector(":scope > .foot");
+    const bottom = el("div", "bottom");
+    if (foot) bottom.append(foot);
+    bottom.append(acts);
+    card.append(bottom);
+    return card;
+  }
+  function clipCard(c, pending) {
     const card = el("article", `clip k-${c.kind}` + (pending ? " pending" : ""));
-    // The top line: its title (if it has one), who sent it, and when. (In
-    // the grid: the title or who on one line, when under it, on every card
-    // alike, so naming a clip doesn't move what's under it.)
+    // The top: its title (or what it is, faintly, until it has one) and
+    // under it when; who sent it always at the top right. Every card has
+    // the same two lines, so naming a clip doesn't move what's under it.
     const meta = el("div", "meta");
     const mine = pending || room.mine.has(c.from);
     const who = mine ? "You" : c.by;
@@ -1487,8 +1545,11 @@
     if (c.title) {
       const t = el("b", "ctitle", c.title);
       t.title = c.title;
-      name.append(t, el("span", "sep", "·"), el("span", "by", who));
-    } else name.append(el("b", "", who));
+      name.append(t);
+    } else name.append(el("span", "kind", c.kind === "image" ? "Picture" : c.kind === "file" ? "File" : httpUrl(c.text || "") ? "Link" : "Text"));
+    const sender = el("span", "sender");
+    sender.append(icon(deviceIcon(pending ? myName() : c.by)), el("b", "", who));
+    sender.title = mine ? "Sent from this device" : `Sent from ${c.by}`;
     const when = el("span", "when", pending ? (c.kind === "file" ? sendingText(c) : "sending...") : ago(c.at));
     time.append(el("span", "sep lead", "·"), when);
     if (!pending) {
@@ -1503,10 +1564,11 @@
       ed.title = "Edited " + fullTime(c.edited);
       time.append(el("span", "sep ed", "·"), ed);
     }
-    const text = el("span", "mtext");
-    text.append(name, time);
+    const top = el("span", "mtop"), text = el("span", "mtext");
+    top.append(name, sender);
+    text.append(top, time);
     const acts = el("div", "acts");
-    meta.append(icon(deviceIcon(pending ? myName() : c.by)), text, acts);
+    meta.append(text, acts);
     card.append(meta);
 
     const body = el("div", "body");

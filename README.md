@@ -2,7 +2,7 @@
 
 Paste on one device, see it on the other. Open a room, join it on your other device with its 10-character code (or the link), and anything you paste shows up on every device in the room straight away. Everything is end-to-end encrypted.
 
-- **Paste anywhere** on the page (⌘V / Ctrl+V) and it's sent at once: text, an image or a file. Text pasted into the box waits for **Send** (⌘Enter / Ctrl+Enter), so you can edit it first. **Paste** reads your clipboard and sends it (the browser may ask first); on a phone that's the one-tap way. **Attach** picks photos or files, and files can be dragged onto the page, several at once (each its own clip).
+- **Paste anywhere** on the page (⌘V / Ctrl+V) and it's sent at once: text, an image or a file. Text pasted into the box waits for **Send** (⌘Enter / Ctrl+Enter), so you can edit it first. **Paste** reads your clipboard and sends it (the browser may ask first); on a phone that's the one-tap way. **Attach** picks photos or files, and files can be dragged onto the page, several at once (each its own clip). Pasting the same thing again (or holding ⌘V down) while it's still in the room sends it once.
 - **Files.** Any file up to 20 MB. Pictures show in the room; anything else shows as a card with its name and size, and each device downloads it when someone taps **Download**.
 - **Full-size photos.** A picture too big to show as it is (over about 1 MB) is shown as a smaller copy, and the original goes along too: **Full size** downloads it exactly as sent (up to 20 MB). Deleting the picture deletes both.
 - **Edit** changes a text clip or gives any clip a title, right on its card; a file can be renamed. **Delete** asks for a second tap. Each clip shows how long ago it came and the time, to the minute.
