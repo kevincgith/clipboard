@@ -87,6 +87,10 @@
 
     --h-sm: 2.25rem;
     --h-md: 2.75rem;
+
+    /* One colour per sender in a room, in the order they first sent. */
+    --p0: #2f6fdf; --p1: #d9480f; --p2: #2b8a3e; --p3: #9c36b5;
+    --p4: #c2255c; --p5: #0b7285; --p6: #8f6a00; --p7: #5f3dc4;
   }
   :root[data-theme=dark] {
     color-scheme: dark;
@@ -107,6 +111,8 @@
     --wait: #f2a53c;
     --wait-soft: #3a2e17;
     --shadow: 0 1px 3px rgba(0,0,0,.45);
+    --p0: #6ea8fe; --p1: #ff8a50; --p2: #69db7c; --p3: #da77f2;
+    --p4: #f783ac; --p5: #3bc9db; --p6: #ffd43b; --p7: #b197fc;
   }
 
   /* ---------- base ---------- */
@@ -231,6 +237,23 @@
   .chip svg.i { width: 14px; height: 14px; color: var(--muted); }
   .chip.me { color: var(--muted); }
   .chip .you { font-weight: 500; color: var(--faint); }
+  .chip svg.i { color: var(--who, var(--muted)); }
+  /* This device's own chip: tap to rename it. */
+  button.chip { border: 0; cursor: pointer; font: inherit; font-size: var(--fs-xs); font-weight: 600; }
+  button.chip .pen svg.i { width: 12px; height: 12px; color: var(--faint); }
+  @media (hover: hover) { button.chip:hover { background: var(--border); } }
+  .chipinput { width: 11rem; max-width: 100%; height: 28px !important; padding: 0 10px !important; border-radius: var(--r-pill) !important; font-size: var(--fs-xs) !important; font-weight: 600; }
+  .nameprompt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; padding: 8px 10px 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); font-size: var(--fs-sm); }
+  .nameprompt span { flex: 1 1 12rem; }
+  /* Filtering and ordering the clips: one chip per sender, in their colour. */
+  .filters { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; }
+  .senders { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .senders::-webkit-scrollbar { display: none; }
+  .fchip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+  .fchip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--who, var(--faint)); }
+  .fchip .n { color: var(--faint); font-weight: 500; }
+  .fchip[aria-pressed=true] { border-color: var(--who, var(--accent)); background: color-mix(in srgb, var(--who, var(--accent)) 14%, var(--card)); }
+  .sortsel { flex: none; margin-left: auto; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
 
   .invite { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft); }
   .invite p { margin: 0 0 10px; font-size: var(--fs-sm); }
@@ -254,7 +277,7 @@
   .listhead #exportBtn.busy { width: auto; gap: 6px; padding: 0 10px; font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 
   .clips { display: flex; flex-direction: column; gap: 10px; }
-  .clip { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 10px 10px 12px 14px; border: 1px solid transparent; transition: border-color .8s, background-color .8s; }
+  .clip { background: var(--card); border-radius: var(--r-lg); box-shadow: inset 3px 0 0 var(--who, transparent), var(--shadow); padding: 10px 10px 12px 14px; border: 1px solid transparent; transition: border-color .8s, background-color .8s; }
   .clip.new { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 60%, var(--card)); transition: none; animation: enter .3s ease-out; }
   @keyframes enter { from { opacity: 0; transform: translateY(-6px); } }
   .clip.pending { opacity: .65; }
@@ -375,7 +398,7 @@
   .clip .meta .kind { color: var(--faint); font-weight: 500; }
   .clip .meta .mtop { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .clip .meta .mtop .mname { flex: 1; min-width: 0; }
-  .clip .meta .sender { display: flex; align-items: center; gap: 5px; align-self: flex-start; flex: 0 1 auto; max-width: 55%; min-width: 0; margin-left: auto; white-space: nowrap; color: var(--muted); }
+  .clip .meta .sender { display: flex; align-items: center; gap: 5px; align-self: flex-start; flex: 0 1 auto; max-width: 55%; min-width: 0; margin-left: auto; white-space: nowrap; color: var(--who, var(--muted)); }
   .clip .meta .sender svg.i { flex: none; }
   .clip .meta .sender b { overflow: hidden; text-overflow: ellipsis; }
   .clip .meta .mtime { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -469,11 +492,18 @@
           <span id="copyCodeIcon"></span>
         </button>
         <div class="who">
+          <input type="text" class="chipinput" id="deviceNameInput" hidden maxlength="30" autocomplete="off" spellcheck="false" aria-label="This device's name (everyone in the room sees it)">
           <div class="devices" id="devices"></div>
           <span class="usage" id="usage" hidden></span>
           <button class="sealed" id="sealed" type="button" title="How your clips are kept private"></button>
         </div>
         <button class="ghost small" id="inviteBtn" type="button"></button>
+      </div>
+      <!-- Once, while this device has the name guessed for it: say so. -->
+      <div class="nameprompt" id="namePrompt" hidden>
+        <span id="namePromptText"></span>
+        <button class="ghost small" id="nameKeep" type="button">Keep</button>
+        <button class="btn small" id="nameChange" type="button">Rename</button>
       </div>
       <div class="invite" id="invite" hidden>
         <p id="inviteText"></p>
@@ -503,6 +533,15 @@
       <button class="icon" id="exportBtn" type="button" title="Export every clip (decrypted) to this device" aria-label="Export every clip"></button>
       <button class="icon" id="viewBtn" type="button"></button>
       <button class="danger small" id="clearBtn" type="button" title="Delete every clip, for everyone in the room"></button>
+    </div>
+    <!-- Who sent what (one chip each, in their colour), and in what order. -->
+    <div class="filters" id="filters" hidden>
+      <div class="senders" id="senders" role="group" aria-label="Show clips from"></div>
+      <select class="sortsel" id="sortSel" aria-label="Order of the clips">
+        <option value="new">Newest first</option>
+        <option value="old">Oldest first</option>
+        <option value="who">By sender</option>
+      </select>
     </div>
     <div class="clips" id="clips"></div>
     <div class="empty" id="empty" hidden></div>
@@ -915,13 +954,45 @@
   }
   const nameEl = $("myName");
   nameEl.value = myName();
-  nameEl.addEventListener("change", () => {
-    const v = cleanName(nameEl.value) || guessName();
+  function setMyName(value) {
+    const v = cleanName(value) || guessName();
     nameEl.value = v;
     store.set(NAME_KEY, v);
     if (room?.key && !checkName(room)) announce(room);
     if (room) render();
+  }
+  nameEl.addEventListener("change", () => setMyName(nameEl.value));
+  // In a room, this device's own chip at the top is where to rename it: it
+  // turns into a box, like the room's name. (The box at the foot of the page
+  // does the same.)
+  let renamingDevice = false;
+  function renameDevice() {
+    if (!room) return;
+    renamingDevice = true;
+    const input = $("deviceNameInput");
+    input.value = myName();
+    input.hidden = false;
+    render();
+    input.focus();
+    input.select();
+  }
+  function endDeviceRename(save) {
+    if (!renamingDevice) return;
+    renamingDevice = false;
+    const input = $("deviceNameInput");
+    input.hidden = true;
+    if (save && cleanName(input.value) !== myName()) setMyName(input.value);
+    else if (save) setMyName(myName()); // (kept as it is: chosen now, so not asked again)
+    else if (room) render();
+  }
+  $("deviceNameInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); endDeviceRename(true); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endDeviceRename(false); }
   });
+  $("deviceNameInput").addEventListener("blur", () => endDeviceRename(true));
+  addEventListener("roomclosed", () => { renamingDevice = false; $("deviceNameInput").hidden = true; });
+  $("nameKeep").onclick = () => setMyName(myName());
+  $("nameChange").onclick = renameDevice;
   nameEl.addEventListener("keydown", e => { if (e.key === "Enter") nameEl.blur(); });
 
   // ---------- rooms this device has opened ----------
@@ -2189,6 +2260,40 @@
     });
   }
 
+  // Who sent each clip, as one key: "me" (this device), "d:<id>" (another
+  // device), or for clips from before devices had ids, the device of that
+  // name if there's one, else "n:<name>". Groups in the order they first
+  // sent (so every device in the room gives them the same colours), then
+  // devices here that haven't sent anything yet; each with its latest name,
+  // how many clips, and a colour (0-7).
+  function senderGroups(r, clips) {
+    const mine = c => r.mine.has(c.from) || (!!c.dev && c.dev === myDev);
+    const byName = new Map();
+    for (const c of clips) if (c.dev && !mine(c)) byName.set(c.by, "d:" + c.dev);
+    const keyOf = c => mine(c) ? "me" : c.dev ? "d:" + c.dev : byName.get(c.by) || "n:" + c.by;
+    const groups = new Map();
+    for (const c of [...clips].sort((a, b) => a.id - b.id)) {
+      const k = keyOf(c);
+      if (!groups.has(k)) groups.set(k, { key: k, name: "", n: 0 });
+      const g = groups.get(k);
+      g.n++;
+      g.name = k === "me" ? "You" : c.by;
+    }
+    for (const p of r.peers) {
+      const k = p.id === r.me || p.dev === myDev ? "me" : p.dev ? "d:" + p.dev : "";
+      if (k && !groups.has(k)) groups.set(k, { key: k, name: k === "me" ? "You" : p.name, n: 0 });
+    }
+    if (!groups.has("me")) groups.set("me", { key: "me", name: "You", n: 0 });
+    let i = 0;
+    for (const g of groups.values()) g.color = i++ % 8;
+    return { groups, keyOf };
+  }
+  // The clips' order, kept on this device: newest first, oldest first, or
+  // by who sent them.
+  const SORT_KEY = "clipboard.sort";
+  let sort = ["new", "old", "who"].includes(store.get(SORT_KEY, "new")) ? store.get(SORT_KEY, "new") : "new";
+  $("sortSel").onchange = e => { sort = e.target.value; store.set(SORT_KEY, sort); if (room) render(); };
+
   const STATUS = { live: ["on", "Live"], connecting: ["wait", "Connecting"], reconnecting: ["wait", "Reconnecting"], offline: ["off", "Offline"], gone: ["off", "Room closed"] };
   function render() {
     homeEl.hidden = !!room;
@@ -2219,13 +2324,30 @@
     const devices = $("devices");
     devices.hidden = gone || r.status !== "live";
     $("sealed").hidden = gone;
-    const chip = (name, me) => {
-      const c = el("span", "chip" + (me ? " me" : ""));
+    // Who sent what: one colour per sender (see senderGroups).
+    const shown = [...r.clips.values()].filter(c => !(c.kind === "file" && c.original));
+    const { groups, keyOf } = senderGroups(r, shown);
+    const colour = key => groups.has(key) ? `var(--p${groups.get(key).color})` : "";
+    const chip = (name, me, key) => {
+      const c = el(me ? "button" : "span", "chip" + (me ? " me" : ""));
       c.append(icon(deviceIcon(name)), name);
-      if (me) c.append(el("span", "you", "you"));
+      if (me) {
+        c.type = "button";
+        c.title = "Rename this device (everyone in the room sees it)";
+        c.onclick = renameDevice;
+        const pen = el("span", "pen");
+        pen.append(icon("edit"));
+        c.append(el("span", "you", "you"), pen);
+      }
+      const k = colour(key);
+      if (k) c.style.setProperty("--who", k);
       return c;
     };
-    devices.replaceChildren(chip(roomAs(r), true), ...others.map(p => chip(p.name, false)));
+    devices.replaceChildren(...(renamingDevice ? [] : [chip(roomAs(r), true, "me")]), ...others.map(p => chip(p.name, false, p.dev ? "d:" + p.dev : "")));
+    // Once, while this device goes by the name guessed for it: say so, and
+    // offer to change it.
+    $("namePrompt").hidden = gone || r.status !== "live" || renamingDevice || !!store.get(NAME_KEY, "");
+    $("namePromptText").textContent = `Others in this room see this device as “${roomAs(r)}”.`;
     // How much the room holds now, as the server keeps it (encrypted).
     let held = 0;
     for (const c of r.clips.values()) held += Number.isFinite(c.stored) ? c.stored : 0;
@@ -2252,13 +2374,19 @@
     // composer
     $("composer").hidden = gone;
 
-    // the clips, newest first: ones still sending on top
+    // the clips, in the chosen order (newest first unless chosen otherwise),
+    // ones still sending at the newest end; with a sender chosen, only theirs
+    // are shown (the rest are kept, hidden).
     // (A full-size original isn't listed on its own: its picture's Full size
     // button is how to get it, and deleting the picture deletes it too.)
-    const shown = [...r.clips.values()].filter(c => !(c.kind === "file" && c.original));
-    const want = [];
-    for (const op of [...r.outbox.values()].reverse()) if (!op.preview?.original) want.push(["p" + op.nonce, { ...op.preview }, true]);
-    for (const c of shown.sort((a, b) => b.id - a.id)) want.push(["c" + c.id, c, false]);
+    if (r.filter && !groups.get(r.filter)?.n) r.filter = null;
+    const rank = new Map([...groups.keys()].map((k, i) => [k, i]));
+    const ORDER = { new: (a, b) => b.id - a.id, old: (a, b) => a.id - b.id, who: (a, b) => rank.get(keyOf(a)) - rank.get(keyOf(b)) || b.id - a.id };
+    const want = [], sending = [];
+    for (const op of [...r.outbox.values()].reverse()) if (!op.preview?.original) sending.push(["p" + op.nonce, { ...op.preview }, true]);
+    if (sort !== "old") want.push(...sending);
+    for (const c of shown.sort(ORDER[sort])) want.push(["c" + c.id, c, false]);
+    if (sort === "old") want.push(...sending.reverse());
     const keep = new Set(want.map(w => w[0]));
     for (const [k, e] of clipEls) if (!keep.has(k)) {
       if (e.classList.contains("editing") && !e.classList.contains("saving")) toast("The clip you were editing was deleted on another device.");
@@ -2270,12 +2398,31 @@
       let e = clipEls.get(k);
       if (!e) { e = clipEl(c, pending); clipEls.set(k, e); }
       e.classList.toggle("new", !pending && flashIds.has(c.id));
+      const key = pending ? "me" : keyOf(c);
+      e.hidden = !!r.filter && key !== r.filter;
+      e.style.setProperty("--who", colour(key));
       const at = prev ? prev.nextSibling : clipsEl.firstChild;
       if (at !== e) clipsEl.insertBefore(e, at);
       prev = e;
     }
     $("listHead").hidden = gone || (!want.length && r.status !== "live");
-    $("clipCount").textContent = shown.length ? String(shown.length) : "";
+    const showing = r.filter ? groups.get(r.filter).n : shown.length;
+    $("clipCount").textContent = !shown.length ? "" : r.filter ? `${showing} of ${shown.length}` : String(shown.length);
+    // One chip per sender, when there's more than one; and the order.
+    const active = [...groups.values()].filter(g => g.n);
+    $("filters").hidden = gone || !shown.length;
+    const fchip = (key, name, n) => {
+      const b = el("button", "fchip");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String((r.filter || null) === key));
+      if (key) { b.style.setProperty("--who", colour(key)); b.append(el("span", "dot")); }
+      b.append(el("span", "", name), el("span", "n", String(n)));
+      b.title = key ? `Show only clips from ${name === "You" ? "this device" : name}` : "Show everyone's clips";
+      b.onclick = () => { r.filter = key && r.filter !== key ? key : null; render(); };
+      return b;
+    };
+    $("senders").replaceChildren(...(active.length < 2 ? [] : [fchip(null, "Everyone", shown.length), ...active.map(g => fchip(g.key, g.name, g.n))]));
+    $("sortSel").value = sort;
     $("clearBtn").disabled = !r.clips.size;
     $("exportBtn").disabled = !r.clips.size || exporting;
 
