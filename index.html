@@ -588,7 +588,8 @@
   // encryption" below.
   const CODE_ALPHABET = "34679ACDEFGHJKMNPQRTUVWXY", CODE_LEN = 10;
   const CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{10}$/, OLD_CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{6}$/;
-  const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", MINE_KEY = "clipboard.mine.", VIEW_KEY = "clipboard.view";
+  const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", MINE_KEY = "clipboard.mine.", VIEW_KEY = "clipboard.view",
+    DEVICE_KEY = "clipboard.device", AS_KEY = "clipboard.as.";
   const THEME_KEY = "clipboard.theme"; // also read by the script in <head>
   const PING_FRAME = '{"t":"ping"}', PING_MS = 25000, QUIET_MS = 60000;
   const FULL_RETRY_MS = 15000, BUSY_RETRY_MS = 60000, LOOKUP_MS = 4000;
@@ -769,16 +770,20 @@
   const unb64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
   const sealText = async (r, s) => b64(await seal(r, te.encode(s)));
   const unsealText = async (r, s) => td.decode(await unseal(r, unb64(s)));
-  // A device's name, decrypted ("" until a device has said).
-  async function nameOf(r, s) {
-    if (!s) return "Someone";
+  // A device's name, decrypted ("" until a device has said). Sealed with it,
+  // after a control character no name can hold, is the device's own random
+  // id, so two devices of the same name can be told apart (see checkName).
+  async function opened(r, s) {
+    if (!s) return { name: "Someone", dev: "" };
     if (!r.names.has(s)) {
-      let name = "";
-      try { name = cleanName(await unsealText(r, s)); } catch {}
-      r.names.set(s, name || "Someone");
+      let name = "", dev = "";
+      try { [name, dev = ""] = (await unsealText(r, s)).split("\u0001"); } catch {}
+      r.names.set(s, { name: cleanName(name) || "Someone", dev: /^[a-z0-9]{8}$/.test(dev) ? dev : "" });
     }
     return r.names.get(s);
   }
+  const nameOf = async (r, s) => (await opened(r, s)).name;
+  const devOf = async (r, s) => (await opened(r, s)).dev;
   // Binary messages, both ways: a 4-byte big-endian length, that much JSON,
   // then the body.
   function joinFrame(head, body) {
@@ -804,7 +809,7 @@
     // `m`: the meta as sent (kept whole, so an edit changes only what it
     // means to); `sealed`, `stored`: as the server has it, to tell an edit
     // from the same clip sent again.
-    const base = { id: c.id, by: await nameOf(r, c.by), from: c.from, at: c.at, nonce: c.nonce, m: meta, sealed: c.meta, stored: c.size,
+    const base = { id: c.id, by: await nameOf(r, c.by), dev: await devOf(r, c.by), from: c.from, at: c.at, nonce: c.nonce, m: meta, sealed: c.meta, stored: c.size,
       title: cleanTitle(meta.title), edited: Number.isSafeInteger(meta.edited) ? meta.edited : 0 };
     if (meta.k === "text" && c.inline) return { ...base, kind: "text", text: td.decode(await unseal(r, body)) };
     if (meta.k === "image" && c.inline && IMAGE_TYPES.includes(meta.mime)) {
@@ -853,13 +858,59 @@
   }
   const cleanName = s => String(s || "").replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 30);
   const myName = () => cleanName(store.get(NAME_KEY, "")) || guessName();
+  // This device's own random id, kept on it: never shown, and only ever sent
+  // sealed with its name.
+  const myDev = (() => {
+    let d = store.get(DEVICE_KEY, "");
+    if (!/^[a-z0-9]{8}$/.test(d)) {
+      d = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+      store.set(DEVICE_KEY, d);
+    }
+    return d;
+  })();
+  // The name this device goes by in a room: its own name, or that name with
+  // a number when another device in the room had it first (kept for the
+  // room, so it doesn't change back and forth).
+  const roomAs = r => r?.as?.base === myName() ? r.as.name : myName();
+  function announce(r) {
+    sealText(r, roomAs(r) + "\u0001" + myDev).then(name => { if (room === r) send({ t: "name", name }, true); });
+  }
+  // Two devices of the same name in a room: the one that used it first keeps
+  // it (its earliest clip; with no clips, the one online with the lower id),
+  // and the other takes the next free number: "iPhone", "iPhone 2", ...
+  // Devices are told apart by their ids; clips from before there were ids
+  // don't count. Returns whether this device took a new name.
+  function checkName(r) {
+    if (room !== r || r.status !== "live" || !r.key) return false;
+    const first = new Map(), used = new Map();
+    const note = (name, dev, rank) => {
+      if (!dev || !name || name === "Someone") return;
+      if (!used.has(name)) used.set(name, new Set());
+      used.get(name).add(dev);
+      const f = first.get(name);
+      if (!f || rank < f.rank || (rank === f.rank && dev < f.dev)) first.set(name, { dev, rank });
+    };
+    const cur = roomAs(r);
+    for (const c of r.clips.values()) note(c.by, c.dev, c.id);
+    for (const p of r.peers) note(p.name, p.dev, Infinity);
+    note(cur, myDev, Infinity);
+    if (first.get(cur).dev === myDev) return false;
+    const base = myName(), taken = n => [...(used.get(n) || [])].some(d => d !== myDev);
+    let name = base;
+    for (let n = 2; taken(name); n++) name = base.slice(0, 30 - String(n).length - 1).trim() + " " + n;
+    r.as = { base, name };
+    store.set(AS_KEY + r.code, r.as);
+    announce(r);
+    return true;
+  }
   const nameEl = $("myName");
   nameEl.value = myName();
   nameEl.addEventListener("change", () => {
     const v = cleanName(nameEl.value) || guessName();
     nameEl.value = v;
     store.set(NAME_KEY, v);
-    if (room?.key) sealText(room, v).then(name => send({ t: "name", name }, true));
+    if (room?.key && !checkName(room)) announce(room);
+    if (room) render();
   });
   nameEl.addEventListener("keydown", e => { if (e.key === "Enter") nameEl.blur(); });
 
@@ -869,7 +920,7 @@
     const had = recentRooms().find(r => r.code === code);
     const list = [{ code, at: Date.now(), ...(had?.name && { name: had.name }) }, ...recentRooms().filter(r => r.code !== code)];
     store.set(RECENT_KEY, list.slice(0, 6));
-    for (const r of list.slice(6)) { try { localStorage.removeItem(MINE_KEY + r.code); } catch {} }
+    for (const r of list.slice(6)) { try { localStorage.removeItem(MINE_KEY + r.code); localStorage.removeItem(AS_KEY + r.code); } catch {} }
   }
   // The room's name, kept with it in this device's list ("" takes it off).
   function nameRoom(code, name) {
@@ -877,7 +928,7 @@
   }
   function forgetRoom(code) {
     store.set(RECENT_KEY, recentRooms().filter(r => r.code !== code));
-    try { localStorage.removeItem(MINE_KEY + code); } catch {}
+    try { localStorage.removeItem(MINE_KEY + code); localStorage.removeItem(AS_KEY + code); } catch {}
   }
   function renderRecent() {
     const list = recentRooms(), ul = $("recentList");
@@ -919,9 +970,9 @@
   function openRoom(code) {
     if (room && room.code === code) return;
     if (room) closeRoom();
-    const mine = store.get(MINE_KEY + code, []);
+    const mine = store.get(MINE_KEY + code, []), as = store.get(AS_KEY + code, null);
     const r = room = { code, title: recentRooms().find(x => x.code === code)?.name || "", key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
-      mine: new Set(Array.isArray(mine) ? mine : []), peers: [], clips: new Map(), syncing: null, outbox: new Map(), queued: new Set(), jobs: 0, sentFiles: new Map(),
+      mine: new Set(Array.isArray(mine) ? mine : []), as: as && typeof as.base === "string" && typeof as.name === "string" ? { base: as.base, name: cleanName(as.name) } : null, peers: [], clips: new Map(), syncing: null, outbox: new Map(), queued: new Set(), jobs: 0, sentFiles: new Map(),
       inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0 };
     rememberRoom(code);
     clipEls.clear();
@@ -966,7 +1017,7 @@
       r.retry = 0;
       r.why = "";
       r.heard = Date.now();
-      sealText(r, myName()).then(name => { if (r.ws === ws) try { ws.send(JSON.stringify({ t: "name", name })); } catch {} });
+      sealText(r, roomAs(r) + "\u0001" + myDev).then(name => { if (r.ws === ws) try { ws.send(JSON.stringify({ t: "name", name })); } catch {} });
       clearInterval(r.pingTimer);
       r.pingTimer = setInterval(() => {
         if (r.ws !== ws) return;
@@ -1012,7 +1063,7 @@
     r.title = name;
     nameRoom(r.code, name);
   }
-  const openNames = (r, peers) => Promise.all((Array.isArray(peers) ? peers : []).map(async p => ({ id: p.id, name: await nameOf(r, p.name) })));
+  const openNames = (r, peers) => Promise.all((Array.isArray(peers) ? peers : []).map(async p => ({ id: p.id, ...await opened(r, p.name) })));
   function settle(r, nonce) {
     forgetUrl(r.outbox.get(nonce)?.preview);
     r.outbox.delete(nonce);
@@ -1035,6 +1086,7 @@
         r.syncing = null;
         r.status = "live";
         resend(r, ws);
+        checkName(r);
         break;
       }
       case "clip": {
@@ -1066,6 +1118,7 @@
         break;
       case "peers":
         r.peers = await openNames(r, msg.peers);
+        checkName(r);
         break;
       case "error":
         if (msg.nonce) settle(r, msg.nonce);
@@ -1733,7 +1786,7 @@
       name.append(t);
     } else name.append(el("span", "kind", c.kind === "image" ? "Picture" : c.kind === "file" ? "File" : httpUrl(c.text || "") ? "Link" : "Text"));
     const sender = el("span", "sender");
-    sender.append(icon(deviceIcon(pending ? myName() : c.by)), el("b", "", who));
+    sender.append(icon(deviceIcon(pending ? roomAs(room) : c.by)), el("b", "", who));
     sender.title = mine ? "Sent from this device" : `Sent from ${c.by}`;
     const when = el("span", "when", pending ? (c.kind === "file" ? sendingText(c) : "sending...") : ago(c.at));
     time.append(el("span", "sep lead", "·"), when);
@@ -2155,7 +2208,7 @@
       if (me) c.append(el("span", "you", "you"));
       return c;
     };
-    devices.replaceChildren(chip(myName(), true), ...others.map(p => chip(p.name, false)));
+    devices.replaceChildren(chip(roomAs(r), true), ...others.map(p => chip(p.name, false)));
     // Shown by itself only in a room with nothing in it and nobody else: one
     // that's in use keeps its space for the clips.
     const inviteOpen = !gone && (r.inviteOpen ?? (r.status === "live" && !others.length && !r.clips.size));
