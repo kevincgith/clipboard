@@ -386,6 +386,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .foot { margin-top: 8px; font-size: var(--fs-xs); color: var(--faint); }
   .clip .file { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--bg); border-radius: var(--r-md); }
   .clip .file.tap { cursor: pointer; }
+  .clip .pname { margin-top: 6px; font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
+  .grid .clip .pname { flex: none; margin-top: 6px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .clip .txt a.url { display: block; max-width: 100%; }
   .clip .txt a.url :is(.h, .p) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .clip .txt a.url .h { font-weight: 600; }
@@ -454,6 +456,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   /* Small enough that a two-line name still leaves room for its size under it. */
   .grid .clip .file { flex-direction: column; align-items: flex-start; gap: 4px; height: 100%; padding: 8px 10px; }
   .grid .clip .file svg.i { width: 20px; height: 20px; }
+  /* In a grid card's fixed height: the name first (two lines at most), then
+     the icon beside its size and type, so both always fit. */
+  .grid .clip .file { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "n n" "i s"; align-content: start; column-gap: 6px; row-gap: 4px; }
+  .grid .clip .file > .grow { display: contents; }
+  .grid .clip .file > svg.i { grid-area: i; width: 15px; height: 15px; align-self: center; }
+  .grid .clip .file b { grid-area: n; }
+  .grid .clip .file span { grid-area: s; align-self: center; }
   .grid .clip .file b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); }
   .grid .clip.open { grid-column: 1 / -1; height: auto; }
   .grid .clip.open .txt { font-size: var(--fs-md); }
@@ -2353,6 +2362,32 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     document.title = (n ? `(${n}) ` : "") + (room ? `${room.title || fmtCode(room.code)} - Clipboard` : "Clipboard");
   }
 
+  // What a QR code's writer and its reader share. Modules for data (and
+  // error correction) in version v; the eight masks (flipping a module
+  // where 0); the alignment squares' rows and columns; the format and
+  // version bits, with their error correction; the modules that aren't data.
+  const qrRawModules = v => { let n = (16 * v + 128) * v + 64; if (v >= 2) { const a = Math.floor(v / 7) + 2; n -= (25 * a - 10) * a - 55; if (v >= 7) n -= 36; } return n; };
+  const QR_MASKS = [(x, y) => (x + y) % 2, (x, y) => y % 2, x => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2,
+    (x, y) => ((x * y) % 2) + ((x * y) % 3), (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2];
+  function qrAlignments(ver) {
+    if (ver === 1) return [];
+    const n = Math.floor(ver / 7) + 2, step = Math.ceil((ver * 4 + 4) / (n * 2 - 2)) * 2, pos = [6];
+    for (let p = ver * 4 + 10; pos.length < n; p -= step) pos.splice(1, 0, p);
+    return pos;
+  }
+  const qrFormatBits = d => { let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537); return ((d << 10) | r) ^ 0x5412; };
+  const qrVersionBits = v => { let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25); return (v << 12) | r; };
+  function qrFixed(ver) {
+    const size = ver * 4 + 17, f = Array.from({ length: size }, () => new Uint8Array(size));
+    const box = (x0, y0, w, h) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) f[y][x] = 1; };
+    box(0, 0, 9, 9); box(size - 8, 0, 8, 9); box(0, size - 8, 9, 8); box(6, 0, 1, size); box(0, 6, size, 1);
+    const pos = qrAlignments(ver), n = pos.length;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
+      if (!((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0))) box(pos[i] - 2, pos[j] - 2, 5, 5);
+    if (ver >= 7) { box(size - 11, 0, 3, 6); box(0, size - 11, 6, 3); }
+    return f;
+  }
+
   // ---------- QR code ----------
   // A room link as a QR code, made here (no other site sees the link, and
   // with it the room's key). Byte mode, error correction level M, versions
@@ -2362,8 +2397,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   function qrModules(text) {
     const data = te.encode(text);
     const ECC = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BLOCKS = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5]; // per version, level M
-    const rawModules = v => { let n = (16 * v + 128) * v + 64; if (v >= 2) { const a = Math.floor(v / 7) + 2; n -= (25 * a - 10) * a - 55; if (v >= 7) n -= 36; } return n; };
-    const dataCodewords = v => Math.floor(rawModules(v) / 8) - ECC[v - 1] * BLOCKS[v - 1];
+    const dataCodewords = v => Math.floor(qrRawModules(v) / 8) - ECC[v - 1] * BLOCKS[v - 1];
     let ver = 1;
     while (ver <= 10 && 4 + (ver < 10 ? 8 : 16) + 8 * data.length > dataCodewords(ver) * 8) ver++;
     if (ver > 10) return null;
@@ -2391,7 +2425,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       for (const b of dat) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); }
       return r;
     };
-    const raw = Math.floor(rawModules(ver) / 8), nShort = nBlocks - (raw % nBlocks), shortLen = Math.floor(raw / nBlocks);
+    const raw = Math.floor(qrRawModules(ver) / 8), nShort = nBlocks - (raw % nBlocks), shortLen = Math.floor(raw / nBlocks);
     const blocks = [];
     for (let i = 0, k = 0; i < nBlocks; i++) {
       const dat = words.slice(k, k + shortLen - eccLen + (i < nShort ? 0 : 1));
@@ -2415,8 +2449,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
       }
     if (ver > 1) {
-      const n = Math.floor(ver / 7) + 2, step = Math.ceil((ver * 4 + 4) / (n * 2 - 2)) * 2, pos = [6];
-      for (let p = size - 7; pos.length < n; p -= step) pos.splice(1, 0, p);
+      const pos = qrAlignments(ver), n = pos.length;
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
         if ((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)) continue;
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
@@ -2424,10 +2457,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     }
     const bit = (v, i) => ((v >>> i) & 1) === 1;
     const format = mask => {
-      const d = mask; // level M's two bits are 00
-      let r = d;
-      for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
-      const b = ((d << 10) | r) ^ 0x5412;
+      const b = qrFormatBits(mask); // (level M's two bits are 00)
       for (let i = 0; i <= 5; i++) set(8, i, bit(b, i));
       set(8, 7, bit(b, 6)); set(8, 8, bit(b, 7)); set(7, 8, bit(b, 8));
       for (let i = 9; i < 15; i++) set(14 - i, 8, bit(b, i));
@@ -2437,9 +2467,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     };
     format(0); // (reserves its places)
     if (ver >= 7) {
-      let r = ver;
-      for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
-      const b = (ver << 12) | r;
+      const b = qrVersionBits(ver);
       for (let i = 0; i < 18; i++) { const a = size - 11 + (i % 3), c = Math.floor(i / 3); set(a, c, bit(b, i)); set(c, a, bit(b, i)); }
     }
     // The data, in two-column strips zigzagging up and down from the right.
@@ -2452,9 +2480,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     }
     // Of the eight masks, the one that leaves the fewest look-alikes of the
     // finder patterns, long runs and blocks, and the evenest mix.
-    const MASKS = [(x, y) => (x + y) % 2, (x, y) => y % 2, x => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2,
-      (x, y) => ((x * y) % 2) + ((x * y) % 3), (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2];
-    const flip = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fixed[y][x] && MASKS[m](x, y) === 0) dark[y][x] = !dark[y][x]; };
+    const flip = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fixed[y][x] && QR_MASKS[m](x, y) === 0) dark[y][x] = !dark[y][x]; };
     const at = (x, y, across) => (across ? dark[y][x] : dark[x][y]);
     const FINDER = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
     const penalty = () => {
@@ -2505,6 +2531,336 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     svg.append(bg, path);
     return svg;
   }
+
+  // ---------- reading a QR code ----------
+  // Scan's reader where the browser has none of its own (Safari, Firefox,
+  // Chrome on Windows): here, so no other site sees the camera's pictures or
+  // the link. Versions 1-10 (a room's link is version 3 or 4), any level of
+  // error correction; after the standard (ISO/IEC 18004), finding a code the
+  // way ZXing does. From an ImageData, dark on light (or, `inverted`, light
+  // on dark): its text, or null.
+  const readQR = (() => {
+    // Per version 1-10, for each level as its two format bits number them
+    // (M, L, H, Q): error correction codewords per block, and blocks.
+    const ECC = [[10, 16, 26, 18, 24, 16, 18, 22, 22, 26], [7, 10, 15, 20, 26, 18, 20, 24, 30, 18], [17, 28, 22, 16, 22, 28, 26, 26, 24, 28], [13, 22, 18, 26, 18, 24, 18, 22, 20, 24]];
+    const BLOCKS = [[1, 1, 1, 2, 2, 4, 4, 4, 5, 5], [1, 1, 1, 1, 1, 2, 2, 2, 2, 4], [1, 1, 2, 4, 4, 4, 5, 6, 8, 8], [1, 1, 2, 2, 4, 4, 6, 6, 8, 8]];
+
+    // ---- the picture in black and white ----
+    // Each pixel against those around it; where they're all much the same
+    // (inside a big dark square, say), against the whole picture.
+    let bufs = null;
+    function binarize({ width: w, height: h, data }, inverted) {
+      const n = w * h, W = w + 1;
+      if (!bufs || bufs.w !== w || bufs.h !== h) bufs = { w, h, lum: new Uint8Array(n), s1: new Float64Array(W * (h + 1)), s2: new Float64Array(W * (h + 1)), dark: new Uint8Array(n) };
+      const { lum, s1, s2, dark } = bufs;
+      let all = 0;
+      for (let i = 0, j = 0; i < n; i++, j += 4) all += lum[i] = (data[j] * 77 + data[j + 1] * 150 + data[j + 2] * 29) >> 8;
+      for (let y = 0; y < h; y++) for (let x = 0, a = 0, b = 0; x < w; x++) {
+        const v = lum[y * w + x], o = (y + 1) * W + x + 1;
+        a += v; b += v * v;
+        s1[o] = s1[o - W] + a; s2[o] = s2[o - W] + b;
+      }
+      const r = Math.max(6, Math.round(Math.min(w, h) / 16)), mid = all / n;
+      for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1), t = y0 * W, u = y1 * W;
+        for (let x = 0; x < w; x++) {
+          const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1), area = (y1 - y0) * (x1 - x0);
+          const mean = (s1[u + x1] - s1[t + x1] - s1[u + x0] + s1[t + x0]) / area;
+          const spread = (s2[u + x1] - s2[t + x1] - s2[u + x0] + s2[t + x0]) / area - mean * mean;
+          const v = lum[y * w + x];
+          dark[y * w + x] = (spread < 100 ? v < mid : v < mean - 5) !== inverted ? 1 : 0;
+        }
+      }
+      return { w, h, dark, at: (x, y) => (x = Math.floor(x), y = Math.floor(y), x >= 0 && y >= 0 && x < w && y < h ? dark[y * w + x] : 0) };
+    }
+
+    // ---- the three corner squares ----
+    // Dark, light, dark (three wide), light, dark, in proportion: within
+    // half a module (three quarters, `loose`). At any angle: a line through
+    // the middle of nested squares crosses them in the same proportions.
+    const fits = (c, loose) => {
+      const t = c[0] + c[1] + c[2] + c[3] + c[4], m = t / 7, v = m * (loose ? 0.75 : 0.5);
+      return t >= 7 && Math.abs(m - c[0]) < v && Math.abs(m - c[1]) < v && Math.abs(3 * m - c[2]) < 3 * v && Math.abs(m - c[3]) < v && Math.abs(m - c[4]) < v;
+    };
+    // The same through pixel (x, y) in direction (dx, dy): how far along
+    // the line its middle is, and its width; or null.
+    function across(b, x, y, dx, dy, max, loose) {
+      if (!b.at(x, y)) return null;
+      const c = [0, 0, 0, 0, 0];
+      let s = 0;
+      while (b.at(x - s * dx, y - s * dy) && c[2] <= max) { c[2]++; s++; }
+      const back = s;
+      while (!b.at(x - s * dx, y - s * dy) && c[1] <= max) { c[1]++; s++; }
+      while (b.at(x - s * dx, y - s * dy) && c[0] <= max) { c[0]++; s++; }
+      s = 1;
+      while (b.at(x + s * dx, y + s * dy) && c[2] <= max) { c[2]++; s++; }
+      const fwd = s;
+      while (!b.at(x + s * dx, y + s * dy) && c[3] <= max) { c[3]++; s++; }
+      while (b.at(x + s * dx, y + s * dy) && c[4] <= max) { c[4]++; s++; }
+      return fits(c, loose) ? { at: (fwd - back + 1) / 2, width: c[0] + c[1] + c[2] + c[3] + c[4] } : null;
+    }
+    // Every one found: across a row, then checked down, across again and
+    // on a diagonal; those found again from other rows merged.
+    function finders(b) {
+      const { w, h, dark } = b, found = [], step = Math.max(1, Math.floor(h / 300)), c = [0, 0, 0, 0, 0];
+      const near = (t, width) => 5 * Math.abs(width - t) < 2 * t;
+      for (let y = 0; y < h; y += step) {
+        const runs = []; // start, length, dark
+        for (let x = 0; x < w;) { const d = dark[y * w + x]; let e = x + 1; while (e < w && dark[y * w + e] === d) e++; runs.push(x, e - x, d); x = e; }
+        for (let i = 0; i + 15 <= runs.length; i += 3) {
+          if (!runs[i + 2]) continue;
+          for (let k = 0; k < 5; k++) c[k] = runs[i + 3 * k + 1];
+          if (!fits(c)) continue;
+          const t = c[0] + c[1] + c[2] + c[3] + c[4], px = Math.floor(runs[i + 6] + runs[i + 7] / 2);
+          const down = across(b, px, y, 0, 1, t);
+          if (!down || !near(t, down.width)) continue;
+          const cy = y + down.at, side = across(b, px, Math.floor(cy), 1, 0, t);
+          if (!side || !near(t, side.width)) continue;
+          const cx = px + side.at;
+          if (!across(b, Math.floor(cx), Math.floor(cy), 1, 1, t, true)) continue;
+          const ms = (down.width + side.width) / 14, f = found.find(f => Math.abs(f.x - cx) <= Math.max(2, f.ms) && Math.abs(f.y - cy) <= Math.max(2, f.ms) && Math.abs(f.ms - ms) <= Math.max(1, f.ms));
+          if (!f) { found.push({ x: cx, y: cy, ms, n: 1 }); continue; }
+          f.n++;
+          f.x += (cx - f.x) / f.n; f.y += (cy - f.y) / f.n; f.ms += (ms - f.ms) / f.n;
+        }
+      }
+      return found;
+    }
+    // Threes that could be one code's corners, likeliest first: about the
+    // same size, at the corners of a right angle with equal sides (roughly:
+    // seen at a slant, they aren't). The one
+    // at the right angle is the top left; the top right is clockwise from it.
+    function corners(found) {
+      let pts = found.filter(f => f.n >= 2);
+      if (pts.length < 3) pts = found;
+      pts = pts.sort((a, b) => b.n - a.n).slice(0, 10);
+      const sets = [], d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+      for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) for (let k = j + 1; k < pts.length; k++) {
+        const [a, b, c] = [pts[i], pts[j], pts[k]], ms = [a.ms, b.ms, c.ms];
+        if (Math.max(...ms) > 2.5 * Math.min(...ms)) continue; // (seen at a slant, the far one is smaller)
+        const ab = d(a, b), ac = d(a, c), bc = d(b, c);
+        const [tl, p, q] = bc >= ab && bc >= ac ? [a, b, c] : ac >= ab ? [b, a, c] : [c, a, b];
+        const l1 = d(tl, p), l2 = d(tl, q), hyp = d(p, q), modules = (l1 + l2) / 2 / ((a.ms + b.ms + c.ms) / 3);
+        if (modules < 10 || modules > 60) continue;
+        const score = Math.abs(l1 - l2) / Math.max(l1, l2) + Math.abs((hyp * hyp) / (l1 * l1 + l2 * l2) - 1);
+        if (score > 0.8) continue;
+        const cw = (q.x - tl.x) * (p.y - tl.y) - (q.y - tl.y) * (p.x - tl.x) >= 0;
+        sets.push({ score, tl, tr: cw ? q : p, bl: cw ? p : q });
+      }
+      return sets.sort((a, b) => a.score - b.score).slice(0, 4);
+    }
+
+    // ---- from the picture to the grid of modules ----
+    // The perspective that takes four points of the code (in modules) to
+    // where they are in the picture: x' = (h0 u + h1 v + h2) / (h6 u + h7 v + 1), and so on.
+    function homography(from, to) {
+      const A = [];
+      for (let i = 0; i < 4; i++) {
+        const [u, v] = from[i], [x, y] = to[i];
+        A.push([u, v, 1, 0, 0, 0, -u * x, -v * x, x], [0, 0, 0, u, v, 1, -u * y, -v * y, y]);
+      }
+      for (let c = 0; c < 8; c++) {
+        let p = c;
+        for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+        [A[c], A[p]] = [A[p], A[c]];
+        if (Math.abs(A[c][c]) < 1e-9) return null;
+        for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 9; k++) A[r][k] -= f * A[c][k]; }
+      }
+      const h = A.map((row, i) => row[8] / row[i]);
+      return (u, v) => { const z = h[6] * u + h[7] * v + 1; return [(h[0] * u + h[1] * v + h[2]) / z, (h[3] * u + h[4] * v + h[5]) / z]; };
+    }
+    // The alignment square nearest the bottom right, near where it should
+    // be (or, `wide`, further off, as at a slant): the best fit of its 5 by 5
+    // modules, if a good one.
+    // Its modules there are about `ms` (at a slant, the guess may be off:
+    // `wide`, it's tried a little bigger and smaller too).
+    function alignment(b, [cx, cy], ex, ey, ms, wide) {
+      const r = Math.ceil(ms * (wide ? 12 : 5));
+      let best = 21, sx = 0, sy = 0, n = 0;
+      for (const k of wide ? [1, 0.8, 1.25] : [1]) {
+        const ax = [ex[0] * k, ex[1] * k], ay = [ey[0] * k, ey[1] * k];
+        for (let y = Math.round(cy - r); y <= cy + r; y++) for (let x = Math.round(cx - r); x <= cx + r; x++) {
+          let s = 0;
+          for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++)
+            if (b.at(x + 0.5 + i * ax[0] + j * ay[0], y + 0.5 + i * ax[1] + j * ay[1]) === (Math.max(Math.abs(i), Math.abs(j)) === 1 ? 0 : 1)) s++;
+          if (s > best) { best = s; sx = x; sy = y; n = 1; } else if (s === best && n) { sx += x; sy += y; n++; }
+        }
+      }
+      return n ? [sx / n + 0.5, sy / n + 0.5] : null;
+    }
+    // The code with these corners: each size it could be (nearest first),
+    // with the alignment square if found, else as if seen square on.
+    function readAt(b, { tl, tr, bl }) {
+      const ms = (tl.ms + tr.ms + bl.ms) / 3;
+      const est = (Math.hypot(tr.x - tl.x, tr.y - tl.y) / ((tl.ms + tr.ms) / 2) + Math.hypot(bl.x - tl.x, bl.y - tl.y) / ((tl.ms + bl.ms) / 2)) / 2 + 7;
+      const v0 = Math.round((est - 17) / 4), tried = new Set();
+      const vers = [v0, v0 + 1, v0 - 1, v0 + 2, v0 - 2];
+      for (let k = 0; k < vers.length; k++) {
+        const ver = vers[k];
+        if (ver < 1 || ver > 10 || tried.has(ver)) continue;
+        tried.add(ver);
+        const size = 4 * ver + 17, n = size - 7;
+        const ex = [(tr.x - tl.x) / n, (tr.y - tl.y) / n], ey = [(bl.x - tl.x) / n, (bl.y - tl.y) / n];
+        const flat = (u, v) => [tl.x + ex[0] * (u - 3.5) + ey[0] * (v - 3.5), tl.y + ex[1] * (u - 3.5) + ey[1] * (v - 3.5)];
+        const fourth = [];
+        // There, modules are about as much smaller (or bigger) than at the top
+        // left as they are at the top right and bottom left together.
+        const near = Math.min(2, Math.max(0.5, (tr.ms * bl.ms) / (tl.ms * ms)));
+        const lx = [ex[0] * near, ex[1] * near], ly = [ey[0] * near, ey[1] * near];
+        const guess = flat(size - 6.5, size - 6.5), ap = ver > 1 && alignment(b, guess, lx, ly, ms * near);
+        if (ap) fourth.push([[size - 6.5, size - 6.5], ap]);
+        fourth.push([[size - 3.5, size - 3.5], flat(size - 3.5, size - 3.5)]);
+        for (let f = 0; f < fourth.length; f++) {
+          const [m, p] = fourth[f];
+          const H = homography([[3.5, 3.5], [size - 3.5, 3.5], [3.5, size - 3.5], m], [[tl.x, tl.y], [tr.x, tr.y], [bl.x, bl.y], p]);
+          if (!H) continue;
+          const g = [];
+          for (let y = 0; y < size; y++) { const row = new Uint8Array(size); for (let x = 0; x < size; x++) row[x] = b.at(...H(x + 0.5, y + 0.5)); g.push(row); }
+          // (versions 7 and up say which they are)
+          const said = ver >= 7 ? readVersion(g) : 0;
+          if (said && said !== ver) { vers.push(said); break; }
+          const text = decode(g);
+          if (text !== null) return text;
+          // Not read even as if square on: the alignment square further off.
+          if (f === fourth.length - 1 && ver > 1 && !fourth.wide) {
+            fourth.wide = true;
+            const far = alignment(b, guess, lx, ly, ms * near, true);
+            if (far && (!ap || Math.hypot(far[0] - ap[0], far[1] - ap[1]) > ms)) fourth.push([[size - 6.5, size - 6.5], far]);
+          }
+        }
+      }
+      return null;
+    }
+
+    // ---- from the grid to the text ----
+    const differ = (a, b) => { let n = 0; for (let x = a ^ b; x; x &= x - 1) n++; return n; };
+    // Its level and mask, from either copy of the format bits: the
+    // nearest of the 32 there can be, if within 3 bits.
+    function readFormat(g) {
+      const s = g.length;
+      let a = 0, b = 0;
+      for (let i = 0; i < 15; i++) {
+        const [x, y] = i < 6 ? [8, i] : i < 8 ? [8, i + 1] : i === 8 ? [7, 8] : [14 - i, 8];
+        a |= g[y][x] << i;
+        b |= (i < 8 ? g[8][s - 1 - i] : g[s - 15 + i][8]) << i;
+      }
+      let best = -1, least = 4;
+      for (let d = 0; d < 32; d++) { const k = Math.min(differ(a, qrFormatBits(d)), differ(b, qrFormatBits(d))); if (k < least) { least = k; best = d; } }
+      return best;
+    }
+    function readVersion(g) {
+      const s = g.length;
+      let a = 0, b = 0;
+      for (let i = 0; i < 18; i++) { const p = s - 11 + (i % 3), q = Math.floor(i / 3); a |= g[q][p] << i; b |= g[p][q] << i; }
+      for (let v = 7; v <= 10; v++) if (Math.min(differ(a, qrVersionBits(v)), differ(b, qrVersionBits(v))) <= 3) return v;
+      return 0;
+    }
+    // Reed-Solomon, in GF(256): a block (its data, then its error
+    // correction) mended in place, if it can be.
+    const EXP = new Uint8Array(510), LOG = new Uint8Array(256);
+    for (let i = 0, x = 1; i < 255; i++, x = (x << 1) ^ (x & 0x80 ? 0x11d : 0)) { EXP[i] = EXP[i + 255] = x; LOG[x] = i; }
+    const mul = (a, b) => (a && b ? EXP[LOG[a] + LOG[b]] : 0), dvd = (a, b) => (a ? EXP[LOG[a] + 255 - LOG[b]] : 0);
+    const poly = (p, x) => { let y = 0; for (let i = p.length - 1; i >= 0; i--) y = mul(y, x) ^ (p[i] || 0); return y; }; // (lowest power first)
+    function mend(block, nEcc) {
+      const n = block.length, syndromes = () => { const S = []; for (let j = 0; j < nEcc; j++) { let s = 0; for (const c of block) s = mul(s, EXP[j]) ^ c; S.push(s); } return S; };
+      const S = syndromes();
+      if (S.every(s => !s)) return true;
+      // Where the errors are (Berlekamp-Massey, then Chien), and what they are (Forney).
+      let C = [1], B = [1], L = 0, m = 1, last = 1;
+      for (let k = 0; k < nEcc; k++) {
+        let d = S[k];
+        for (let i = 1; i <= L; i++) d ^= mul(C[i] || 0, S[k - i]);
+        if (!d) { m++; continue; }
+        const T = C.slice(), f = dvd(d, last);
+        while (C.length < B.length + m) C.push(0);
+        B.forEach((v, i) => { C[i + m] ^= mul(f, v); });
+        if (2 * L <= k) { L = k + 1 - L; B = T; last = d; m = 1; } else m++;
+      }
+      if (2 * L > nEcc) return false;
+      const O = S.map((_, i) => { let o = 0; for (let j = 0; j <= i; j++) o ^= mul(S[j], C[i - j] || 0); return o; });
+      let found = 0;
+      for (let p = 0; p < n; p++) {
+        const e = n - 1 - p, xi = EXP[(255 - e) % 255];
+        if (poly(C, xi)) continue;
+        let slope = 0;
+        for (let i = 1; i < C.length; i += 2) slope ^= mul(C[i], EXP[(LOG[xi] * (i - 1)) % 255]);
+        if (!slope) return false;
+        block[p] ^= mul(EXP[e], dvd(poly(O, xi), slope));
+        found++;
+      }
+      return found === L && syndromes().every(s => !s);
+    }
+    function decode(g) {
+      const size = g.length, ver = (size - 17) / 4, f = readFormat(g);
+      if (f < 0) return null;
+      const level = f >> 3, mask = QR_MASKS[f & 7], fixed = qrFixed(ver), words = [];
+      // In two-column strips zigzagging up and down from the right, unmasked.
+      for (let right = size - 1, cur = 0, n = 0; right >= 1; right -= 2) {
+        if (right === 6) right = 5;
+        for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
+          const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - v : v;
+          if (fixed[y][x]) continue;
+          cur = (cur << 1) | (g[y][x] ^ (mask(x, y) === 0 ? 1 : 0));
+          if (++n % 8 === 0) { words.push(cur); cur = 0; }
+        }
+      }
+      // Into its blocks (the short ones first), each mended.
+      const eccLen = ECC[level][ver - 1], nBlocks = BLOCKS[level][ver - 1], total = Math.floor(qrRawModules(ver) / 8);
+      const nShort = nBlocks - (total % nBlocks), shortLen = Math.floor(total / nBlocks), blocks = Array.from({ length: nBlocks }, () => []);
+      for (let i = 0, k = 0; i <= shortLen; i++) for (let j = 0; j < nBlocks; j++) if (i !== shortLen - eccLen || j >= nShort) blocks[j].push(words[k++]);
+      const data = [];
+      for (const bl of blocks) {
+        if (!mend(bl, eccLen)) return null;
+        data.push(...bl.slice(0, bl.length - eccLen));
+      }
+      return parse(data, ver);
+    }
+    // Its segments: digits, letters and some signs, bytes (as UTF-8), and
+    // which character set (ignored: UTF-8 is assumed).
+    const AN = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+    function parse(bytes, ver) {
+      const n = bytes.length * 8, big = ver >= 10;
+      let pos = 0, text = "", raw = [];
+      const take = k => {
+        if (pos + k > n) throw new RangeError();
+        let v = 0;
+        for (let i = 0; i < k; i++, pos++) v = (v << 1) | ((bytes[pos >> 3] >> (7 - (pos & 7))) & 1);
+        return v;
+      };
+      const flush = () => { text += new TextDecoder().decode(new Uint8Array(raw)); raw = []; };
+      try {
+        while (pos + 4 <= n) {
+          const mode = take(4);
+          if (mode === 0) break;
+          if (mode === 4) { for (let k = take(big ? 16 : 8); k > 0; k--) raw.push(take(8)); continue; }
+          flush();
+          if (mode === 1) {
+            let k = take(big ? 12 : 10);
+            for (; k >= 3; k -= 3) text += String(take(10)).padStart(3, "0");
+            if (k) text += String(take(k === 2 ? 7 : 4)).padStart(k, "0");
+          } else if (mode === 2) {
+            let k = take(big ? 11 : 9);
+            for (; k >= 2; k -= 2) { const v = take(11); text += AN[Math.floor(v / 45)] + AN[v % 45]; }
+            if (k) text += AN[take(6)];
+          } else if (mode === 7) {
+            const e = take(8);
+            if (e & 0x80) take(e & 0x40 ? 16 : 8);
+          } else return null; // (kanji and the rest: not in a room's link)
+        }
+      } catch { return null; }
+      flush();
+      return text;
+    }
+
+    return (img, inverted = false) => {
+      const b = binarize(img, inverted);
+      for (const set of corners(finders(b))) {
+        const text = readAt(b, set);
+        if (text !== null) return text;
+      }
+      return null;
+    };
+  })();
 
   // ---------- drawing ----------
   // One element per clip, kept between renders (so images aren't decoded
@@ -2563,9 +2919,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const mine = pending || isMine(room, c);
     const who = mine ? "You" : c.by;
     const name = el("span", "mname"), time = el("span", "mtime");
-    if (c.title || c.kind === "file") { // (a file without a title: its name, here once)
-      const t = el("b", "ctitle", c.title || c.name);
-      t.title = c.title || c.name;
+    // Its title, else (faintly) what it is. A picture's or file's name is
+    // in the clip itself, whole, as it was sent: never up here, cut short.
+    if (c.title) {
+      const t = el("b", "ctitle", c.title);
+      t.title = c.title;
       name.append(t);
     } else name.append(el("span", "kind", c.kind === "image" ? "Picture" : c.kind === "file" ? "File" : c.secret ? "Secret" : httpUrl(c.text || "") ? "Link" : "Text"));
     const sender = el("span", "sender");
@@ -2622,12 +2980,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       // under it isn't shown. (The full-size photo's, when there is one.)
       const bytes = c.osize || c.size;
       if (Number.isFinite(bytes) && bytes > 0) body.append(el("span", "psize", fmtBytes(bytes)));
+      if (c.name) { const pn = el("div", "pname", c.name); pn.title = c.name; card.append(pn); } // (its name as sent, under it)
       card.append(el("div", "foot", (c.w && c.h ? `${c.w} × ${c.h} · ` : "") + fmtBytes(c.size) + (c.osize ? ` · full size ${fmtBytes(c.osize)}` : "")));
     } else if (c.kind === "file") {
       const box = el("div", "file" + (c.expired ? " expired" : "")), info = el("div", "grow");
       const note = el("span", "", c.expired ? "Deleted after the room was inactive for 7 days" : `${fmtBytes(c.size)} · ${fileType(c)}`);
       if (c.expired) note.title = "Files over 5 MB are deleted once the room has been inactive for 7 days (no one opening it or sending to it). Everything else stays as long as the room.";
-      if (c.title) info.append(el("b", "", c.name)); // (with no title, the name is the card's title)
+      const fn = el("b", "", c.name); fn.title = c.name; info.append(fn); // (its name as sent: always here)
       info.append(note);
       box.append(icon("file"), info);
       body.append(box);
@@ -2730,7 +3089,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       acts.append(open);
     }
     const orig = c.kind === "image" && c.original ? originalOf(c) : null;
-    acts.append(iconButton("edit", c.kind === "file" ? "Rename" : "Edit", () => editClip(c, card)));
+    acts.append(iconButton("edit", "Edit", () => editClip(c, card)));
     // Delete: the first tap arms it (red, "Tap again"), a second within a
     // few seconds deletes it for everyone. Anything else disarms it.
     const del = iconButton("trash", "Delete for everyone in the room", () => {
@@ -2813,24 +3172,23 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   }
 
   // ---------- editing a clip ----------
-  // On the card itself. Text: its title and its text. A picture: its
-  // title. A file: its name (its extension kept if the new name leaves it
-  // off). The change is sealed like a new clip and sent; the room keeps it
+  // On the card itself. Text: its title and its text. A picture or a
+  // file: its title (its name stays as it was sent). The change is sealed like a new clip and sent; the room keeps it
   // in the clip's place and sends it to everyone, and the card is drawn
   // again with it.
   function editClip(c, card) {
     if (!room || !unlocked() || card.classList.contains("editing")) return;
-    const file = c.kind === "file", text = c.kind === "text";
+    const text = c.kind === "text";
     const wasOpen = card.classList.contains("open");
     const form = el("form", "editor");
     const name = el("input");
     name.type = "text";
     name.autocomplete = "off";
     name.spellcheck = false;
-    name.value = file ? c.name : c.title;
-    name.maxLength = file ? 200 : MAX_TITLE_CHARS;
-    name.placeholder = file ? "File name" : "Add a title (optional)";
-    name.setAttribute("aria-label", file ? "File name" : "Title");
+    name.value = c.title;
+    name.maxLength = MAX_TITLE_CHARS;
+    name.placeholder = "Add a title (optional)";
+    name.setAttribute("aria-label", "Title");
     form.append(name);
     let area = null;
     if (text) {
@@ -2885,7 +3243,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       // As it is now (if another device changed it meanwhile): only what was
       // changed here is changed.
       const cur = room?.clips.get(c.id) || c;
-      const nameValue = name.value === name0 ? (file ? cur.name : cur.title) : name.value;
+      const nameValue = name.value === name0 ? cur.title : name.value;
       const textValue = area ? (area.value === text0 ? cur.text : area.value) : null;
       const flagValues = { pin: pinBox.checked === pin0 ? cur.pinned : pinBox.checked, secret: secretBox && secretBox.checked !== secret0 ? secretBox.checked : cur.secret };
       const res = await saveEdit(cur, nameValue, textValue, flagValues);
@@ -2924,25 +3282,17 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   async function saveEdit(c, nameValue, textValue, flags = {}) {
     const r = room;
     if (!r) return;
-    const file = c.kind === "file", text = c.kind === "text";
+    const text = c.kind === "text";
     const meta = { ...c.m };
-    if (file) {
-      if (!nameValue.trim()) return toast("A file needs a name.");
-      let name = cleanFileName(nameValue);
-      const ext = c.name.match(/\.[A-Za-z0-9]{1,8}$/)?.[0];
-      if (ext && !/\.[A-Za-z0-9]{1,8}$/.test(name)) name += ext;
-      meta.name = name;
-    } else {
-      const title = cleanTitle(nameValue);
-      if (title) meta.title = title; else delete meta.title;
-    }
+    const title = cleanTitle(nameValue);
+    if (title) meta.title = title; else delete meta.title;
     let body = null;
     if (text) {
       if (!textValue.trim()) return toast("There's nothing left in it. Delete the clip instead.");
       if (utf8Bytes(textValue) > MAX_TEXT_BYTES) return toast(`That's ${fmtBytes(utf8Bytes(textValue))}: text can be up to 256 KB.`);
       if (textValue !== c.text) body = te.encode(textValue);
     }
-    const same = file ? meta.name === c.name : (meta.title || "") === c.title;
+    const same = (meta.title || "") === c.title;
     setFlag(meta, "pin", !!flags.pin);
     if (text) setFlag(meta, "secret", !!flags.secret);
     const sameFlags = !!flags.pin === c.pinned && (!text || !!flags.secret === c.secret);
@@ -3592,24 +3942,44 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // nothing is sent anywhere, and the room opens as soon as one is seen.
   // Where the browser can't read QR codes (Safari, Firefox), a phone's own
   // camera app can: it opens the room's link.
-  const canScan = "BarcodeDetector" in window && !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
+  // (with the browser's own QR reader if it has one, else the page's: readQR)
+  const canScan = !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
   $("scanBtn").hidden = !canScan;
   $("scanHint").hidden = canScan || hasKeyboard;
   iconLabel($("scanBtn"), "scan", "Scan");
   iconLabel($("scanClose"), "close", "Close");
   let scanning = null; // {stop}
+  // The page's own reader, shaped like the browser's: each frame made at
+  // most 720 pixels across (enough, and quick on a phone), and every other
+  // one read as light on dark too.
+  function pageReader() {
+    const canvas = document.createElement("canvas"), g = canvas.getContext("2d", { willReadFrequently: true });
+    let flip = false;
+    return {
+      async detect(video) {
+        const vw = video.videoWidth, vh = video.videoHeight;
+        if (!vw || !vh) return [];
+        const k = Math.min(1, 720 / Math.max(vw, vh)), w = Math.round(vw * k), h = Math.round(vh * k);
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        g.drawImage(video, 0, 0, w, h);
+        const img = g.getImageData(0, 0, w, h);
+        flip = !flip;
+        const text = readQR(img) ?? (flip ? readQR(img, true) : null);
+        return text === null ? [] : [{ rawValue: text }];
+      },
+    };
+  }
   async function scanCode() {
     if (scanning) return;
     let formats = [];
     try { formats = await BarcodeDetector.getSupportedFormats(); } catch {}
-    if (!formats.includes("qr_code")) return toast("This browser can't read QR codes. Use your camera app, or type the code.");
     const dlg = $("scanner"), video = $("scanVideo"), say = (msg, bad = false) => { $("scanText").textContent = msg; $("scanText").classList.toggle("bad", bad); };
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false }); }
     catch (e) {
       return toast(e && e.name === "NotAllowedError" ? "The camera wasn't allowed. Allow it for this site to scan, or type the code." : "Couldn't open the camera.");
     }
-    const detector = new BarcodeDetector({ formats: ["qr_code"] });
+    const detector = formats.includes("qr_code") ? new BarcodeDetector({ formats: ["qr_code"] }) : pageReader();
     let timer = 0;
     const stop = () => {
       if (scanning?.stop !== stop) return;

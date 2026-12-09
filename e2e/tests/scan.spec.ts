@@ -1,12 +1,13 @@
-// Joining by scanning a room's QR code (BarcodeDetector, read in the page).
-// The camera is stood in for by a canvas drawing the QR code from another
-// device's Invite: getUserMedia gives that canvas's stream.
+// Joining by scanning a room's QR code: with the browser's own reader
+// (BarcodeDetector) where it has one, else the page's (readQR). The camera
+// is stood in for by a canvas drawing the QR code from another device's
+// Invite: getUserMedia gives that canvas's stream.
 import { test, expect, type BrowserContext } from "@playwright/test";
 import { Device, newRoom, live, codeOf, expectNothingReadableSent } from "./support/app";
 
-/** This context's camera shows `png` (a data URL), or a blank white picture. */
-async function fakeCamera(context: BrowserContext, png: string | null) {
-  await context.addInitScript((src) => {
+/** This context's camera shows `png` (a data URL) turned `turn` degrees, or a blank white picture. */
+async function fakeCamera(context: BrowserContext, png: string | null, turn = 0) {
+  await context.addInitScript(([src, turn]) => {
     const img = new Image();
     if (src) img.src = src;
     navigator.mediaDevices.getUserMedia = async () => {
@@ -16,7 +17,12 @@ async function fakeCamera(context: BrowserContext, png: string | null) {
       const draw = () => {
         g.fillStyle = "#fff";
         g.fillRect(0, 0, 640, 480);
-        if (src && img.naturalWidth) g.drawImage(img, 170, 90, 300, 300);
+        if (!src || !img.naturalWidth) return;
+        g.save();
+        g.translate(320, 240);
+        g.rotate((turn * Math.PI) / 180);
+        g.drawImage(img, -150, -150, 300, 300);
+        g.restore();
       };
       draw();
       setInterval(draw, 100);
@@ -24,14 +30,17 @@ async function fakeCamera(context: BrowserContext, png: string | null) {
       (window as unknown as { __camera: MediaStream }).__camera = stream;
       return stream;
     };
-  }, png);
+  }, [png, turn] as const);
 }
+/** The browser's own QR reader taken away, as in Safari or Firefox. */
+const noReader = (context: BrowserContext) =>
+  context.addInitScript(() => { delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector; });
 const cameraOn = (d: Device) =>
   d.page.evaluate(() => (window as unknown as { __camera?: MediaStream }).__camera?.getTracks().some((t) => t.readyState === "live") ?? false);
 
 let host: Device, code: string, qr: string;
 const all: Device[] = [];
-let canRead = false;
+let canRead = false; // (this Chrome has a reader of its own)
 
 test.beforeAll(async ({ browser }) => {
   host = await Device.open(browser, { name: "Scan Host Laptop" });
@@ -39,19 +48,18 @@ test.beforeAll(async ({ browser }) => {
   await host.page.goto("/");
   canRead = await host.page.evaluate(async () =>
     "BarcodeDetector" in window && (await (window as any).BarcodeDetector.getSupportedFormats()).includes("qr_code"));
-  if (!canRead) return;
   code = await newRoom(host);
   // The QR code on the host's Invite, as a picture.
   const shot = await host.page.getByRole("img", { name: "QR code of the room's link" }).screenshot();
   qr = "data:image/png;base64," + shot.toString("base64");
 });
 test.afterAll(async () => {
-  if (canRead) await expectNothingReadableSent(...all);
+  await expectNothingReadableSent(...all);
   for (const d of all) await d.close();
 });
 
 test("Scan reads a room's QR code with the camera and opens the room", async ({ browser }) => {
-  test.skip(!canRead, "this Chrome can't read QR codes: see the next test");
+  test.skip(!canRead, "this Chrome has no QR reader of its own: see the page's own, next");
   const d = await Device.open(browser, { name: "Scanning Phone Camera" });
   all.push(d);
   await fakeCamera(d.context, qr);
@@ -67,8 +75,22 @@ test("Scan reads a room's QR code with the camera and opens the room", async ({ 
   await expect(host.page.locator("#devices .chip:not(.me)")).toHaveText(["Scanning Phone Camera"]);
 });
 
+test("where the browser has no QR reader, the page's own reads it, even turned", async ({ browser }) => {
+  const d = await Device.open(browser, { name: "Safari Like Phone" });
+  all.push(d);
+  await noReader(d.context);
+  await fakeCamera(d.context, qr, 25);
+  await d.page.goto("/");
+  expect(await d.page.evaluate(() => "BarcodeDetector" in window)).toBe(false);
+  await d.page.getByRole("button", { name: "Scan a room's QR code" }).click();
+  await live(d.page);
+  expect(codeOf(d.page)).toBe(code);
+  await expect(d.page.getByRole("dialog", { name: "Scan a QR code" })).toBeHidden();
+  expect(await cameraOn(d)).toBe(false);
+  await expect(host.page.locator("#devices .chip:not(.me)")).toContainText(["Safari Like Phone"]);
+});
+
 test("the scanner waits for a QR code, and Close stops the camera", async ({ browser }) => {
-  test.skip(!canRead, "this Chrome can't read QR codes: see the next test");
   const d = await Device.open(browser, { name: "Scanning Nothing Phone" });
   all.push(d);
   await fakeCamera(d.context, null);
@@ -86,13 +108,19 @@ test("the scanner waits for a QR code, and Close stops the camera", async ({ bro
   expect(d.connections).toBe(0);
 });
 
-test("where the browser can't read QR codes, there's no Scan button", async ({ browser }) => {
+test("Scan is there without the browser's QR reader; only with no camera at all, it isn't", async ({ browser }) => {
+  const d0 = await Device.open(browser, { name: "No Reader Browser" });
+  await noReader(d0.context);
+  await d0.page.goto("/");
+  await expect(d0.page.getByRole("button", { name: "Scan a room's QR code" })).toBeVisible();
+  await d0.close();
   for (const phone of [false, true]) {
     const d = await Device.open(browser, {
-      name: "No Scanner Browser",
+      name: "No Camera Browser",
       contextOptions: phone ? { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true } : {},
     });
-    await d.context.addInitScript(() => { delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector; });
+    await noReader(d.context);
+    await d.context.addInitScript(() => { Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: undefined }); });
     await d.page.goto("/");
     await expect(d.page.getByRole("button", { name: "New room" })).toBeVisible();
     await expect(d.page.getByRole("button", { name: "Scan a room's QR code" })).toBeHidden();

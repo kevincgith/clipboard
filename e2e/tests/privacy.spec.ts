@@ -19,7 +19,7 @@ test("nothing readable reaches the server: texts, titles, files, names, the room
     pictureName: "private-family-photo.png",
     edited: "the edited plaintext, private as well",
     editedTitle: "An edited private title",
-    renamed: "renamed-private-file.txt",
+    fileTitle: "A private file's title",
     roomName: "Private Room Name",
     deviceRename: "Renamed Private Phone",
   };
@@ -36,7 +36,7 @@ test("nothing readable reaches the server: texts, titles, files, names, the room
   await settled(b.page);
   await expect(clips(a.page)).toHaveCount(4);
 
-  // Edits: a text and its title, a file's name.
+  // Edits: a text and its title, a file's title.
   const t = card(b.page, typed.text);
   await t.getByRole("button", { name: "Edit" }).click();
   await t.getByRole("textbox", { name: "Title" }).fill(typed.editedTitle);
@@ -44,10 +44,10 @@ test("nothing readable reaches the server: texts, titles, files, names, the room
   await t.getByRole("button", { name: "Save" }).click();
   await expect(card(a.page, typed.edited)).toBeVisible();
   const f = card(a.page, typed.fileName);
-  await f.getByRole("button", { name: "Rename" }).click();
-  await f.getByRole("textbox", { name: "File name" }).fill(typed.renamed);
+  await f.getByRole("button", { name: "Edit" }).click();
+  await f.getByRole("textbox", { name: "Title" }).fill(typed.fileTitle);
   await f.getByRole("button", { name: "Save" }).click();
-  await expect(card(b.page, typed.renamed)).toBeVisible();
+  await expect(card(b.page, typed.fileTitle)).toBeVisible();
 
   // The room's name and a device's new name.
   await a.page.getByRole("button", { name: "Name", exact: true }).click();
@@ -60,8 +60,8 @@ test("nothing readable reaches the server: texts, titles, files, names, the room
   await expect(a.page.locator("#devices .chip:not(.me)")).toHaveText([typed.deviceRename]);
 
   // Downloaded on the other device (the file comes back from the server).
-  const [dl] = await Promise.all([a.page.waitForEvent("download"), card(a.page, typed.renamed).getByRole("button", { name: "Save", exact: true }).click()]);
-  expect(dl.suggestedFilename()).toBe(typed.renamed);
+  const [dl] = await Promise.all([a.page.waitForEvent("download"), card(a.page, typed.fileTitle).getByRole("button", { name: "Save", exact: true }).click()]);
+  expect(dl.suggestedFilename()).toBe(typed.fileName);
   // A device joining later is sent it all again.
   const c = await Device.open(browser, { name: "Privacy Late Tablet" });
   await enter(c, code);

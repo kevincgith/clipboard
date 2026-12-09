@@ -121,35 +121,48 @@ test("Cancel or Escape leaves a clip as it was", async () => {
   expect(edits()).toBe(before); // nothing was sent
 });
 
-test("a file is renamed with Rename, keeping its extension", async () => {
-  const body = Buffer.from("the draft report, renamed later\n");
+test("a file keeps the name it was sent with, in the clip; Edit gives it a title, in the heading", async () => {
+  const body = Buffer.from("the draft report, given a title later\n");
   await attach(a, [{ name: "draft-report.txt", mimeType: "text/plain", buffer: body }]);
   await settled(a.page);
   const c = card(b.page, "draft-report.txt");
-  await c.getByRole("button", { name: "Rename" }).click();
-  const name = c.getByRole("textbox", { name: "File name" });
-  await expect(name).toHaveValue("draft-report.txt");
-  // A file has no text to edit.
+  // No title: the heading says File; the name is in the clip, whole.
+  await expect(c.locator(".ctitle")).toHaveCount(0);
+  await expect(c.locator(".meta .kind")).toHaveText("File");
+  await expect(c.locator(".file b")).toHaveText("draft-report.txt");
+  await c.getByRole("button", { name: "Edit" }).click();
+  // A title, not the name; and a file has no text to edit.
+  await expect(c.getByRole("textbox", { name: "File name" })).toHaveCount(0);
   await expect(c.getByRole("textbox", { name: "Text" })).toHaveCount(0);
-  await name.fill("final-report");
-  remember("final-report.txt");
-  await name.press("Enter");
-  for (const page of [a.page, b.page]) await expect(card(page, "final-report.txt")).toBeVisible();
-  await expect(card(a.page, "draft-report.txt")).toHaveCount(0);
-  const got = await download(a.page, () => card(a.page, "final-report.txt").getByRole("button", { name: "Save", exact: true }).click());
-  expect(got.name).toBe("final-report.txt");
+  const title = c.getByRole("textbox", { name: "Title" });
+  await expect(title).toHaveValue("");
+  await title.fill("Final report");
+  remember("Final report");
+  await title.press("Enter");
+  for (const page of [a.page, b.page]) {
+    const f = card(page, "Final report");
+    await expect(f.locator(".ctitle")).toHaveText("Final report");
+    await expect(f.locator(".file b")).toHaveText("draft-report.txt");
+  }
+  const got = await download(a.page, () => card(a.page, "Final report").getByRole("button", { name: "Save", exact: true }).click());
+  expect(got.name).toBe("draft-report.txt");
   expect(got.bytes.equals(body)).toBe(true);
 });
 
-test("a picture can be given a title with Edit", async () => {
+test("a picture is named like a file: its name under it, and a title from Edit in the heading", async () => {
   await attach(a, [{ name: "orange-square.png", mimeType: "image/png", buffer: solidPng([240, 140, 20]) }]);
   await settled(a.page);
   const c = b.page.locator("#clips > article.clip.k-image");
+  await expect(c.locator(".ctitle")).toHaveCount(0);
+  await expect(c.locator(".meta .kind")).toHaveText("Picture");
+  await expect(c.locator(".pname")).toHaveText("orange-square.png");
   await c.getByRole("button", { name: "Edit" }).click();
+  await expect(c.getByRole("textbox", { name: "Title" })).toHaveValue("");
   await c.getByRole("textbox", { name: "Title" }).fill("Sunset colour sample");
   remember("Sunset colour sample");
   await c.getByRole("button", { name: "Save" }).click();
   await expect(a.page.locator("#clips > article.clip.k-image .ctitle")).toHaveText("Sunset colour sample");
+  await expect(a.page.locator("#clips > article.clip.k-image .pname")).toHaveText("orange-square.png");
 });
 
 test("Delete asks for a second tap, then deletes the clip for everyone", async () => {
