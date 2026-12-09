@@ -496,7 +496,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .meta .pinmark svg.i { width: 15px; height: 15px; }
   .clip .meta .pinmark.off { color: var(--faint); }
   .clip .meta .pinmark.off:hover { color: var(--accent); }
-  .clips .clip.editing .meta .pinmark.off { display: none; }
+  /* While a card is being edited, its editor's "Pin to top" is where to pin. */
+  .clips .clip.editing .meta .pinmark { display: none; }
   /* A secret: dots until Reveal. */
   .clip .body.secret:not(.revealed) > :not(.mask):not(.reveal), .clip .body.secret.revealed > .mask { display: none; }
   .clip .txt.mask { font: 600 var(--fs-md)/1.4 var(--mono); letter-spacing: .2em; color: var(--muted); }
@@ -3011,6 +3012,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   function renderSoon() {
     if (!renderTimer) renderTimer = setTimeout(render, 250);
   }
+  // The clips a room shows: all but big pictures' full-size originals,
+  // which go with their picture.
+  const shownClips = r => [...r.clips.values()].filter(c => !(c.kind === "file" && c.original));
+
   function render() {
     clearTimeout(renderTimer);
     renderTimer = 0;
@@ -3043,7 +3048,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     devices.hidden = gone || r.status !== "live";
     $("sealed").hidden = gone;
     // Who sent what: one colour per sender (see senderGroups).
-    const shown = [...r.clips.values()].filter(c => !(c.kind === "file" && c.original));
+    const shown = shownClips(r);
     const { groups, keyOf } = senderGroups(r, shown);
     const colour = key => groups.has(key) ? `var(--p${groups.get(key).color})` : "";
     const chip = (name, me, key) => {
@@ -3400,7 +3405,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   $("inviteUrl").addEventListener("focus", e => e.target.select());
   $("clearBtn").onclick = async () => {
     if (!room || !room.clips.size) return;
-    const n = room.clips.size;
+    const n = shownClips(room).length; // (as many as the list shows: a big picture's original isn't one of its own)
     if (await ask(`Delete all ${n} clip${n === 1 ? "" : "s"} for everyone in the room? This can't be undone.`, "Clear all", true)) send({ t: "clear" });
   };
 

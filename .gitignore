@@ -19,3 +19,11 @@ node_modules/
 
 # Other builds of this app, kept for reference
 /Clipboard-antigravity/
+
+# Test coverage reports (worker/: npm run coverage)
+coverage/
+
+# End-to-end tests (e2e/)
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/

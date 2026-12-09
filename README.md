@@ -23,6 +23,11 @@ Paste on one device, see it on the other. Open a room, join it on your other dev
 
 The page is a single `index.html` served by GitHub Pages at <https://app.kevinlhc.com/clipboard/>. Rooms live on a small Cloudflare Worker in [`worker/`](worker/README.md): one Durable Object per room, kept in step over WebSockets.
 
+## Tests
+
+- **The Worker** (`worker/`): `npm test` runs its tests inside the Workers runtime, against real Durable Objects and WebSockets; `npm run coverage` shows they reach every line and branch of `src/`.
+- **The page** (`e2e/`): `npx playwright test` drives the page in the Mac's own Chrome, with two devices in a room, through every feature, at desktop and phone sizes. Every test file also checks that nothing typed (texts, titles, file names, device and room names, room codes) ever reached the server readable. See [e2e/README.md](e2e/README.md).
+
 ## License
 
 [GNU AGPL-3.0](LICENSE) (version 3 only), with one added term under its section 7(b), set out in [NOTICE](NOTICE): any copy or changed version, including one run as a website, must keep the "Made by Kevin Chan" credit and the link to this repository visible in its interface, as in the page's footer.

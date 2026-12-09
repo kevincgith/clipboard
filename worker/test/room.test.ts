@@ -1,110 +1,10 @@
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { joinFrame, MAX_FILE_BYTES, MAX_INLINE_BYTES, parseClipFrame, parseEditFrame, parseOp, Refusal, splitFrame, type Clip } from "../src/model";
+import { joinFrame, MAX_FILE_BYTES, MAX_INLINE_BYTES, parseClipFrame, parseEditFrame, parseOp, Refusal } from "../src/model";
 import { isAllowedOrigin, roomId } from "../src/index";
 import { HELD_BACK_BYTES, MAX_BYTES_PER_ADDRESS, MAX_ROOMS_PER_ADDRESS, MAX_TOTAL_BYTES, NEW_ROOM_MS } from "../src/budget";
 import { BIG_CLIP_BYTES, CLIP_TTL_MS, MAX_CLIPS, MAX_INLINE_ROOM_BYTES, ROOM_OVERHEAD, ROOM_TTL_MS, upgrade } from "../src/room";
-
-const ORIGIN = "http://localhost:8791";
-const BASE = "https://room.test";
-// What the page would send: base64 of encrypted bytes. The server never
-// decrypts, so stand-ins do.
-const META = "bWV0YQ==";
-const NAME_MAC = "TWFjIChlbmNyeXB0ZWQp";
-const NAME_PHONE = "aVBob25lIChlbmNyeXB0ZWQp";
-
-type Msg = { t: string; clip?: Clip; body?: Uint8Array; ids?: number[]; message?: string; nonce?: string; you?: string; peers?: { id: string; name: string }[] };
-
-const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-
-async function createRoom(id = newId(), origin = ORIGIN) {
-  const res = await SELF.fetch(`${BASE}/rooms`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
-  expect(res.status).toBe(201);
-  return id;
-}
-
-class Client {
-  inbox: Msg[] = [];
-  closed: number | null = null;
-  private wake: (() => void) | null = null;
-  constructor(readonly ws: WebSocket) {
-    // Binary messages arrive as Blobs: read in order, so a clip can't
-    // overtake the messages after it.
-    let order = Promise.resolve();
-    ws.addEventListener("message", (e) => {
-      const data = e.data as string | Blob;
-      order = order.then(async () => {
-        if (typeof data === "string") this.inbox.push(JSON.parse(data));
-        else {
-          const parts = splitFrame(await data.arrayBuffer())!;
-          this.inbox.push({ ...(parts.head as Msg), body: parts.body });
-        }
-        this.wake?.();
-      });
-    });
-    ws.addEventListener("close", (e) => {
-      this.closed = e.code;
-      this.wake?.();
-    });
-    ws.accept();
-  }
-  send(m: object) {
-    this.ws.send(JSON.stringify(m));
-  }
-  clip(body: Uint8Array, opts: { nonce?: string; inline?: boolean; meta?: string } = {}) {
-    this.ws.send(joinFrame({ t: "clip", nonce: opts.nonce, meta: opts.meta ?? META, inline: opts.inline ?? true }, body));
-  }
-  async next(t: string, ok: (m: Msg) => boolean = () => true): Promise<Msg> {
-    const deadline = Date.now() + 3000;
-    for (;;) {
-      const i = this.inbox.findIndex((m) => m.t === t && ok(m));
-      if (i >= 0) return this.inbox.splice(i, 1)[0];
-      const left = deadline - Date.now();
-      if (left <= 0) throw new Error(`no ${t}: ${JSON.stringify(this.inbox.map((m) => ({ ...m, body: m.body?.byteLength }))).slice(0, 500)}`);
-      await new Promise<void>((r) => {
-        this.wake = r;
-        setTimeout(r, left);
-      });
-    }
-  }
-  // Everything up to "synced": the clips the room sent on connecting.
-  async synced(): Promise<Msg[]> {
-    await this.next("synced");
-    const clips = this.inbox.filter((m) => m.t === "clip");
-    this.inbox = this.inbox.filter((m) => m.t !== "clip");
-    return clips;
-  }
-}
-
-async function connect(id: string, name?: string, ip?: string) {
-  const res = await SELF.fetch(`${BASE}/rooms/${id}/ws`, { headers: { Upgrade: "websocket", Origin: ORIGIN, ...(ip && { "CF-Connecting-IP": ip }) } });
-  expect(res.status).toBe(101);
-  const c = new Client(res.webSocket!);
-  if (name) c.send({ t: "name", name });
-  return c;
-}
-
-// Bytes that aren't all the same, so a row in the wrong place would show.
-const pattern = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + (i >> 12)) & 255);
-const download = (id: string, clip: number, origin: string | null = ORIGIN) =>
-  SELF.fetch(`${BASE}/rooms/${id}/files/${clip}`, { headers: origin ? { Origin: origin } : {} });
-const chunkRows = (id: string) =>
-  runInDurableObject(env.ROOMS.getByName(id), (_, state) => state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chunks").one().n);
-const budgetOf = () => env.BUDGET.getByName("all").total();
-// All a room counts as taking (what it tells the budget).
-const held = (id: string) => runInDurableObject(env.ROOMS.getByName(id), (instance) => (instance as unknown as { totalBytes(): number }).totalBytes());
-const exists = async (id: string) => (await SELF.fetch(`${BASE}/rooms/${id}`, { headers: { Origin: ORIGIN } })).status === 200;
-
-// Make everything in a room look `ms` older.
-async function age(id: string, ms: number) {
-  await runInDurableObject(env.ROOMS.getByName(id), async (instance, state) => {
-    state.storage.sql.exec("UPDATE clips SET at = at - ?", ms);
-    const meta = (await state.storage.get<{ used: number }>("meta"))!;
-    meta.used -= ms;
-    await state.storage.put("meta", meta);
-    (instance as unknown as { meta: unknown }).meta = meta; // the Room keeps it in memory too
-  });
-}
+import { age, BASE, budgetOf, chunkRows, connect, createRoom, download, exists, held, META, type Msg, NAME_MAC, NAME_PHONE, newId, ORIGIN, pattern, until } from "./helpers";
 
 const refusal = (frame: ArrayBuffer) => {
   try {
@@ -268,15 +168,17 @@ describe("a room", () => {
     const file = (await b.next("clip")).clip!;
     const both = await held(id);
     expect(both - empty).toBeGreaterThan(3100); // bodies, and their details too
-    expect(await budgetOf()).toBe(before - empty + both);
+    // (The room tells the budget after it has sent the clip on: wait for it.)
+    expect(await until(budgetOf, (v) => v === before - empty + both)).toBe(before - empty + both);
     b.send({ t: "delete", id: file.id });
     expect((await a.next("deleted")).ids).toEqual([file.id]);
     expect(await chunkRows(id)).toBe(0);
-    expect(await budgetOf()).toBe(before - empty + (await held(id)));
+    const left = await held(id);
+    expect(await until(budgetOf, (v) => v === before - empty + left)).toBe(before - empty + left);
     b.send({ t: "clear" });
     await a.next("cleared");
     expect(await (await connect(id)).synced()).toEqual([]);
-    expect(await budgetOf()).toBe(before);
+    expect(await until(budgetOf, (v) => v === before)).toBe(before);
     expect(one.id).toBeLessThan(file.id);
   });
 
@@ -446,7 +348,8 @@ describe("a room", () => {
     const changed = await b.next("clip", (m) => m.clip!.id === text.id && m.clip!.meta === "ZWRpdGVk");
     expect(changed.clip!.size).toBe(250);
     expect([...changed.body!]).toEqual([...pattern(250)]);
-    expect(await budgetOf()).toBe(before - empty + (await held(id)));
+    const now = await held(id);
+    expect(await until(budgetOf, (v) => v === before - empty + now)).toBe(before - empty + now); // (the budget hears after the devices do)
     // A file can be renamed, not changed.
     edit(file.id, "cmVuYW1lZA==");
     expect((await b.next("clip", (m) => m.clip!.id === file.id)).clip!.meta).toBe("cmVuYW1lZA==");
@@ -555,6 +458,7 @@ describe("a room", () => {
   });
 
   it("removes a room and everything in it 30 days after it was last used, but not while it's open", async () => {
+    const start = await budgetOf();
     const id = await createRoom();
     const stub = env.ROOMS.getByName(id);
     expect(await runDurableObjectAlarm(stub)).toBe(true);
@@ -564,7 +468,9 @@ describe("a room", () => {
     a.clip(pattern(3000), { inline: false });
     await a.next("clip");
     await a.next("clip");
-    const before = await budgetOf(), had = await held(id);
+    const had = await held(id);
+    // (The budget hears of the clips after the device does: wait for it.)
+    const before = await until(budgetOf, (v) => v === start + had);
     await age(id, ROOM_TTL_MS + 60_000);
     await runDurableObjectAlarm(stub);
     expect(await exists(id)).toBe(true); // still open

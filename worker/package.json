@@ -9,11 +9,13 @@
     "dev": "wrangler dev --port 8788",
     "deploy": "wrangler deploy",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.4.0",
     "@cloudflare/workers-types": "5.20261008.1",
+    "@vitest/coverage-istanbul": "^4.1.12",
     "typescript": "~6.0.2",
     "vitest": "^4.1.10",
     "wrangler": "4.149.0"
