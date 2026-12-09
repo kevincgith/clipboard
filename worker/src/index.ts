@@ -1,3 +1,7 @@
+// Clipboard. Copyright (C) 2026 Kevin Chan. https://github.com/kevincgith/clipboard
+// Licensed under the GNU AGPL-3.0 only (see LICENSE), with an added term under its
+// section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTICE).
+
 // The Worker's front door. It answers these and hands the rest to the room's
 // Durable Object:
 //

@@ -1,3 +1,7 @@
+// Clipboard. Copyright (C) 2026 Kevin Chan. https://github.com/kevincgith/clipboard
+// Licensed under the GNU AGPL-3.0 only (see LICENSE), with an added term under its
+// section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTICE).
+
 // How much all rooms together hold: one Durable Object (named "all") keeping
 // each room's total, so Clipboard as a whole stays under MAX_TOTAL_BYTES.
 // The account's 5 GB of Durable Object storage is shared with the other

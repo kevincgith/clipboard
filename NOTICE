@@ -1,0 +1,32 @@
+Clipboard
+Copyright (C) 2026 Kevin Chan
+https://github.com/kevincgith/clipboard
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, version 3 of the License only.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Affero
+General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program, in the file LICENSE.  If not, see
+<https://www.gnu.org/licenses/>.
+
+
+Additional term under section 7(b) of the GNU Affero General Public License
+
+The footer at the bottom of the page, which reads "Made by Kevin Chan"
+and links to the source code and this license, is part of this program's
+Appropriate Legal Notices.  Any copy or modified version of this program,
+including one that users interact with over a network, must keep, shown
+in its user interface where users can reasonably see them (such as the
+page's footer, as in the original):
+
+  1. the author attribution "Made by Kevin Chan", and
+  2. a link to the original source code at
+     https://github.com/kevincgith/clipboard.
+
+This term applies to all material in this program authored by Kevin Chan.

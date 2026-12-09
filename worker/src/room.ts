@@ -1,3 +1,7 @@
+// Clipboard. Copyright (C) 2026 Kevin Chan. https://github.com/kevincgith/clipboard
+// Licensed under the GNU AGPL-3.0 only (see LICENSE), with an added term under its
+// section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTICE).
+
 // One room: a Durable Object keyed by its code. It keeps the room's clips in
 // its own SQLite storage and talks to every device that has the room open
 // over WebSockets accepted with the Hibernation API, so a quiet room costs
@@ -233,9 +237,9 @@ export class Room extends DurableObject<Env> {
       op = typeof frame === "string" ? parseOp(frame) : (parseClipFrame(frame) ?? parseEditFrame(frame));
     } catch (e) {
       if (!(e instanceof Refusal)) throw e;
-      return this.send(ws, { t: "error", message: e.message, nonce: e.nonce ?? nonceIn(frame) });
+      return this.send(ws, { t: "error", message: e.message, ...about(frame), ...(e.nonce && { nonce: e.nonce }) });
     }
-    if (!op) return this.send(ws, { t: "error", message: "That message wasn't understood. Reload the page." });
+    if (!op) return this.send(ws, { t: "error", message: "That message wasn't understood. Reload the page.", ...about(frame) });
     const conn = ws.deserializeAttachment() as Conn;
     switch (op.t) {
       case "clip":
@@ -275,7 +279,7 @@ export class Room extends DurableObject<Env> {
     // space by letting old clips go, so it errs on the safe side).
     const adds = size + op.meta.length + conn.name.length + (op.nonce?.length ?? 0) + CLIP_OVERHEAD;
     const room = await this.reserve(this.totalBytes() + adds, adds, conn);
-    if (room !== true) return this.send(ws, { t: "error", message: room, nonce: op.nonce });
+    if (room !== true) return this.send(ws, { t: "error", message: room, for: "clip", nonce: op.nonce });
     // (Sent twice at once, from two sockets: the other one got here first.)
     if (op.nonce) {
       const had = this.sql.exec<Row>("SELECT * FROM clips WHERE nonce = ?", op.nonce).toArray()[0];
@@ -342,13 +346,14 @@ export class Room extends DurableObject<Env> {
   // it goes stays as it was: 7 days from when it was first posted.
   private async edit(ws: WebSocket, conn: Conn, op: EditOp) {
     const row = this.sql.exec<Row>("SELECT * FROM clips WHERE id = ?", op.id).toArray()[0];
-    if (!row) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it." });
-    if (op.body && !row.inline) return this.send(ws, { t: "error", message: "A file can be renamed, but not changed." });
+    const of = { for: "edit", id: op.id };
+    if (!row) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it.", ...of });
+    if (op.body && !row.inline) return this.send(ws, { t: "error", message: "A file can be renamed, but not changed.", ...of });
     const size = op.body ? op.body.byteLength : row.size;
     const grows = size - row.size + (op.meta.length - row.meta.length);
     if (grows > 0) {
       const room = await this.reserve(this.totalBytes() + grows, grows, conn);
-      if (room !== true) return this.send(ws, { t: "error", message: room });
+      if (room !== true) return this.send(ws, { t: "error", message: room, ...of });
     }
     // A rename leaves the size as it is now, not as it was read above: a big
     // file's body may have been let go (size 0) while this waited.
@@ -361,7 +366,7 @@ export class Room extends DurableObject<Env> {
         op.id,
       )
       .toArray()[0];
-    if (!updated) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it." }); // while this waited
+    if (!updated) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it.", ...of }); // while this waited
     const dropped = this.trim(op.id);
     if (dropped.length) this.broadcast({ t: "deleted", ids: dropped });
     this.broadcastRaw(clipFrame(updated));
@@ -510,16 +515,21 @@ export class Room extends DurableObject<Env> {
     ws.serializeAttachment(c);
     if (ok) return true;
     if (c.strikes >= RATE_STRIKES) ws.close(1008, "too many messages");
-    else this.send(ws, { t: "error", message: "Slow down a little.", nonce: nonceIn(frame) });
+    else this.send(ws, { t: "error", message: "Slow down a little.", ...about(frame) });
     return false;
   }
 }
 
-// The nonce of a message that was refused, so the page can drop it from what
-// it's waiting on. Only looked for near the start, where the page puts it
-// (ahead of the text, which could hold anything; in a file message, in the
-// JSON before the file).
-function nonceIn(frame: string | ArrayBuffer): string | undefined {
+// What a refused message was, so the page can tell which of what it's
+// waiting on was refused (and leave the rest waiting): `for` its kind
+// ("clip", "edit", "title", "name", "delete", "clear"), with an edit's clip
+// `id` and a clip's `nonce`. Only looked for near the start, where the page
+// puts them (ahead of the text, which could hold anything; in a file
+// message, in the JSON before the file).
+export function about(frame: string | ArrayBuffer): { for?: string; id?: number; nonce?: string } {
   const head = typeof frame === "string" ? frame.slice(0, 200) : new TextDecoder().decode(new Uint8Array(frame, 0, Math.min(frame.byteLength, 300)));
-  return head.match(/"nonce":"([A-Za-z0-9_-]{8,40})"/)?.[1];
+  const kind = head.match(/"t":"(clip|edit|title|name|delete|clear)"/)?.[1];
+  const nonce = head.match(/"nonce":"([A-Za-z0-9_-]{8,40})"/)?.[1];
+  const id = kind === "edit" ? Number(head.match(/"id":(\d{1,15})[,}]/)?.[1]) : NaN;
+  return { ...(kind && { for: kind }), ...(Number.isSafeInteger(id) && id > 0 && { id }), ...(nonce && { nonce }) };
 }

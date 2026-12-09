@@ -1,3 +1,7 @@
+// Clipboard. Copyright (C) 2026 Kevin Chan. https://github.com/kevincgith/clipboard
+// Licensed under the GNU AGPL-3.0 only (see LICENSE), with an added term under its
+// section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTICE).
+
 // Clipboard's service worker. It does one thing: on Android, once Clipboard
 // is installed, sharing something to it from another app (a photo, a file,
 // a link) arrives here as a form post. This keeps what was shared, on this

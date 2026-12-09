@@ -1,4 +1,9 @@
 <!DOCTYPE html>
+<!--
+Clipboard. Copyright (C) 2026 Kevin Chan. https://github.com/kevincgith/clipboard
+Licensed under the GNU AGPL-3.0 only (see LICENSE), with an added term under its
+section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTICE).
+-->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -177,6 +182,10 @@
   .link.warn { color: var(--warn); }
   .link.quiet { color: var(--muted); font-weight: 500; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* A box opens with the focus on its heading (or picture), not its first
+     button: so nothing looks picked before anything's been chosen, and a
+     screen reader starts at the top. */
+  [tabindex="-1"]:focus { outline: none; }
   input[type=text], input[type=search], textarea {
     width: 100%; border: 1px solid var(--border); background: var(--bg); border-radius: var(--r-md);
     padding: 0 12px; height: var(--h-md); outline: none; transition: border-color .15s, box-shadow .15s;
@@ -195,10 +204,10 @@
   /* ---------- home ---------- */
   .hero { padding: 26px 22px 22px; }
   .hero h1 { font-size: 1.6rem; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 8px; }
-  .hero .lede { color: var(--muted); margin-bottom: 22px; }
-  .hero .btn.wide { width: 100%; height: 3.1rem; font-size: var(--fs-md); }
-  .or { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; color: var(--faint); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
-  .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  .hero .lede { color: var(--muted); margin-bottom: 18px; }
+  /* New room, and under it the box to join one: the same height, close
+     together. */
+  .hero .btn.wide { width: 100%; margin-bottom: 10px; }
   #joinCode { font-family: var(--mono); font-size: 1.05rem; letter-spacing: .14em; text-transform: uppercase; }
   #joinCode::placeholder { letter-spacing: normal; text-transform: none; font-family: var(--sans); font-size: var(--fs-md); }
   .card h2 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
@@ -297,7 +306,9 @@
   .composer .bar .icon { width: auto; padding: 0 10px; gap: 6px; font-size: var(--fs-sm); font-weight: 600; }
   .composer .bar .hint { margin-right: 8px; font-size: var(--fs-xs); color: var(--faint); }
   .composer .bar .icon[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
-  .composer textarea.secret { -webkit-text-security: disc; text-security: disc; }
+  .composer textarea.secret { -webkit-text-security: disc; }
+  /* A browser without dots for text (Firefox): hidden altogether while typed. */
+  @supports not (-webkit-text-security: disc) { .composer textarea.secret { color: transparent; caret-color: var(--text); } }
   /* The narrowest phones: the top bar's buttons closer together, and the
      name beside the icon smaller, so the theme switch stays on screen. */
   @media (max-width: 360px) { .top { gap: 4px; } .brand { gap: 7px; font-size: var(--fs-md); } .brand img { width: 26px; height: 26px; } .top .pill { padding: 0 9px; } }
@@ -394,14 +405,24 @@
   .grid .clip img.pic { width: 100%; height: 100%; max-height: none; object-fit: contain; background: none; border-radius: 0; }
   /* Or, chosen with the layout button, filling the box and cropped to it. */
   .grid.fill .clip img.pic { object-fit: cover; }
-  .grid .clip .file { flex-direction: column; align-items: flex-start; gap: 8px; height: 100%; }
-  .grid .clip .file b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; font-size: var(--fs-sm); }
+  /* Small enough that a two-line name still leaves room for its size under it. */
+  .grid .clip .file { flex-direction: column; align-items: flex-start; gap: 4px; height: 100%; padding: 8px 10px; }
+  .grid .clip .file svg.i { width: 20px; height: 20px; }
+  .grid .clip .file b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); }
   .grid .clip.open { grid-column: 1 / -1; height: auto; }
   .grid .clip.open .txt { font-size: var(--fs-md); }
   .grid .clip.open pre.txt { font-size: var(--fs-sm); }
   .grid .clip.open .foot { display: block; }
   .grid .clip.open .acts { justify-content: flex-end; }
   .grid .clip.open .acts .copy { order: 0; flex: none; padding: 0 12px; margin: 0 0 0 4px; }
+  /* Opened: its bar (size, buttons, Show less) stays at the bottom of the
+     screen while the card is longer than it. */
+  .grid .clip.open { padding-bottom: 0; }
+  .grid .clip.open .bottom { position: sticky; bottom: 0; z-index: 1; margin: 8px -10px 0 -12px; padding: 8px 10px 10px 12px; background: var(--card); border-top: 1px solid var(--border); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+  .grid .clip.open .acts { position: static; }
+  .clip .less { display: none; }
+  .grid .clip.open .bottom .less { display: inline-flex; flex: none; gap: 4px; padding: 0 10px 0 6px; }
+  .clips .clip.editing .bottom { display: none; }
   .empty { text-align: center; padding: 34px 20px; color: var(--muted); border: 1.5px dashed var(--border); border-radius: var(--r-lg); }
   .empty svg.i { width: 30px; height: 30px; color: var(--faint); stroke-width: 1.6; margin-bottom: 8px; }
   .empty b { display: block; color: var(--text); margin-bottom: 4px; }
@@ -414,8 +435,11 @@
 
   footer.note { margin-top: 26px; font-size: var(--fs-xs); color: var(--muted); }
   footer.note p { margin-bottom: 8px; }
-  footer.note .name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  input.name-input { width: auto; flex: 0 1 12em; min-width: 7em; height: var(--h-sm); font-size: var(--fs-sm); } /* shrinks, so the line stays one line on a phone */
+  footer.credit { margin: 28px 0 4px; text-align: center; font-size: var(--fs-xs); color: var(--faint); }
+  footer.credit p { margin: 0 0 4px; }
+  footer.credit a, footer.credit .by { color: var(--muted); text-decoration: none; }
+  footer.credit a:hover { color: var(--text); text-decoration: underline; }
+  footer.credit .gh { width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; }
 
   /* ---------- toast & dialogs ---------- */
   .toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
@@ -465,14 +489,16 @@
   .clips.grid .clip .acts .icon.del.armed { flex: 1; }
   /* Pinned: a pin before the title (tap to unpin), and a quiet accent edge. */
   .clip.pinned { box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
-  .clip .meta .pinmark { width: 24px; height: 24px; margin: -3px 0 -3px -4px; color: var(--accent); }
+  /* Centred on the title's line (the row lines up by baseline, which would
+     sit the pin high), drawn a little in from the edge, tight to the title. */
+  .clip .meta .pinmark { align-self: center; width: 20px; height: 20px; margin: -2px -6px -2px -3px; color: var(--accent); }
   .clip .meta .pinmark svg.i { width: 15px; height: 15px; }
   /* A secret: dots until Reveal. */
   .clip .body.secret:not(.revealed) > :not(.mask):not(.reveal), .clip .body.secret.revealed > .mask { display: none; }
   .clip .txt.mask { font: 600 var(--fs-md)/1.4 var(--mono); letter-spacing: .2em; color: var(--muted); }
   .clip .reveal { margin-top: 6px; font-size: var(--fs-sm); }
   .clip .editor .flags { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-sm); }
-  .clip .editor .check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+  .clip .editor .check { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding-right: 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .clip .editor .check input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
   .clip .file.expired { color: var(--muted); }
   .clip .file.expired svg.i { color: var(--faint); }
@@ -510,6 +536,17 @@
   .vbar .done { color: var(--hit); border-color: var(--hit); }
   .vbar a.ghost { color: var(--text); }
   @media (max-width: 420px) { .vbar .ghost { padding: 0 10px; } }
+  /* Scanning a QR code to join: the camera, a square to aim with, and a bar
+     saying what it sees. */
+  .sstage { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--r-lg); }
+  dialog.scanner video { display: block; width: min(92vw, 560px); max-height: calc(100dvh - 110px); object-fit: cover; aspect-ratio: 3 / 4; border-radius: var(--r-lg); background: #000; }
+  @media (min-aspect-ratio: 1/1) { dialog.scanner video { aspect-ratio: 4 / 3; } }
+  .sframe { position: absolute; width: min(60vw, 260px); aspect-ratio: 1; border: 3px solid rgb(255 255 255 / .9); border-radius: var(--r-lg); box-shadow: 0 0 0 100vmax rgb(0 0 0 / .35); pointer-events: none; }
+  .scanner .vcount { white-space: normal; max-width: 70vw; }
+  .scanner .vcount.bad { color: var(--warn); }
+  .ghost.scan { padding: 0 12px; }
+  @media (max-width: 440px) { .ghost.scan { width: var(--h-md); padding: 0; gap: 0; font-size: 0; } }
+  .scanhint { margin: 8px 0 0; font-size: var(--fs-xs); color: var(--muted); }
 
   @media (max-width: 520px) {
     main { padding-left: 12px; padding-right: 12px; }
@@ -540,11 +577,12 @@
       <h1>Paste on one device,<br>see it on the other.</h1>
       <p class="lede">A shared clipboard for your phone, laptop and anyone you give the code to. No app, no account, and end-to-end encrypted.</p>
       <button class="btn wide" id="newRoom" type="button">New room</button>
-      <div class="or">or join a room</div>
       <form class="row" id="joinForm" autocomplete="off">
         <input type="text" id="joinCode" class="grow" placeholder="Room code or link" maxlength="200" autocapitalize="characters" spellcheck="false" aria-label="Room code or link" enterkeyhint="go">
+        <button class="ghost scan" id="scanBtn" type="button" title="Scan a room's QR code with the camera" aria-label="Scan a room's QR code" hidden></button>
         <button class="ghost" type="submit">Join</button>
       </form>
+      <p class="scanhint" id="scanHint" hidden>Or point your phone's camera app at the room's QR code.</p>
     </div>
     <div class="card" id="recentCard" hidden>
       <h2>Your rooms</h2>
@@ -635,10 +673,10 @@
     </footer>
   </section>
 
-  <!-- On the home screen only: in a room, this device's chip is where to rename it. -->
-  <footer class="note" id="nameFoot">
-    <p class="name"><span>This device is called</span><input type="text" id="myName" class="name-input" maxlength="30" aria-label="This device's name"><span>in rooms.</span></p>
-  </footer>
+  <!-- Who made it, on every screen, at the very bottom. These are the
+       program's "Appropriate Legal Notices" under the AGPL: the credit and
+       the source link must stay in any copy (NOTICE says so). -->
+  <footer class="credit"><p>Made by <span class="by">Kevin Chan</span> · © 2026</p><p><a href="https://github.com/kevincgith/clipboard" target="_blank" rel="noopener noreferrer"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Source code</a> · Free under the <a href="https://github.com/kevincgith/clipboard/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0</a>, no warranty</p></footer>
 </main>
 
 <div class="drop" id="drop" hidden><div id="dropInner">Drop to send</div></div>
@@ -648,7 +686,7 @@
   <div class="row"><button class="ghost" id="askNo" type="button">Cancel</button><button class="ghost" id="askAlt" type="button" hidden></button><button class="btn" id="askOk" type="button">OK</button></div>
 </dialog>
 <dialog id="help" class="help" aria-labelledby="helpTitle">
-  <h2 id="helpTitle">How it works</h2>
+  <h2 id="helpTitle" tabindex="-1" autofocus>How it works</h2>
   <ol class="steps">
     <li><span class="n">1</span><span>Open a room on this device.</span></li>
     <li><span class="n">2</span><span>On the other device, open this page and enter the room's code, or open its link.</span></li>
@@ -659,14 +697,14 @@
 </dialog>
 <!-- Shared from another app (Android, installed): which room it goes to. -->
 <dialog id="sharePick" class="help" aria-labelledby="shareTitle">
-  <h2 id="shareTitle">Send to which room?</h2>
+  <h2 id="shareTitle" tabindex="-1" autofocus>Send to which room?</h2>
   <p class="muted" id="shareWhat"></p>
   <ul class="recent sharerooms" id="shareRooms"></ul>
   <div class="row"><button class="ghost" id="shareCancel" type="button">Cancel</button><button class="btn" id="shareNew" type="button">New room</button></div>
 </dialog>
 <!-- Security: what's encrypted, how, what the server sees, and the limits. -->
 <dialog id="security" class="help security" aria-labelledby="securityTitle">
-  <h2 id="securityTitle">How your clips are kept private</h2>
+  <h2 id="securityTitle" tabindex="-1" autofocus>How your clips are kept private</h2>
 
   <h3>The room code is the key</h3>
   <p>A room's 10-character code is made in your browser and never sent anywhere: not to the room server, not to the site. In a room link it comes after the <code>#</code>, a part browsers don't send to servers.</p>
@@ -691,7 +729,7 @@
     <li><b>Can see:</b> a room's id, devices' IP addresses, when things are sent, how big they are, and how many devices are in a room.</li>
     <li><b>Can't see:</b> the code, the key, what you send, file names, or device names. It stores and passes on only scrambled data.</li>
     <li><b>The site's owner</b> sees no more than the server does: never a room's code or what's in it.</li>
-    <li>The page loads nothing from other sites and has no analytics or tracking. Its QR code is drawn in your browser, so no QR service sees the link.</li>
+    <li>The page loads nothing from other sites and has no analytics or tracking. Its QR code is drawn in your browser, so no QR service sees the link, and scanning one to join reads the camera in your browser too: no picture leaves the device.</li>
   </ul>
 
   <h3>What it can't protect against</h3>
@@ -714,8 +752,18 @@
   </ul>
   <div class="row"><button class="btn" id="securityOk" type="button">Got it</button></div>
 </dialog>
+<dialog id="scanner" class="viewer scanner" aria-label="Scan a QR code">
+  <div class="sstage" tabindex="-1" autofocus>
+    <video id="scanVideo" playsinline muted></video>
+    <span class="sframe" aria-hidden="true"></span>
+  </div>
+  <div class="vbar">
+    <span class="vcount" id="scanText">Point the camera at a room's QR code</span>
+    <button class="ghost small" id="scanClose" type="button"></button>
+  </div>
+</dialog>
 <dialog id="viewer" class="viewer" aria-label="Picture">
-  <div class="vstage" id="viewerStage">
+  <div class="vstage" id="viewerStage" tabindex="-1" autofocus>
     <img id="viewerImg" alt="">
     <button class="vnav prev" id="viewerPrev" type="button" aria-label="Previous picture" title="Previous picture"></button>
     <button class="vnav next" id="viewerNext" type="button" aria-label="Next picture" title="Next picture"></button>
@@ -780,8 +828,11 @@
     open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     back: '<path d="M15 5l-7 7 7 7"/>',
     next: '<path d="M9 5l7 7-7 7"/>',
+    less: '<path d="M6 15l6-6 6 6"/>',
+    view: '<path d="M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
     pin: '<path d="M9 3.5h6l-1 5.5 3.5 3.5v2h-11v-2L10 9z"/><path d="M12 14.5V21"/>',
     secret: '<path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.6 6.6C4 8.3 2.5 12 2.5 12S6 19 12 19a9.4 9.4 0 0 0 4.4-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
@@ -1117,19 +1168,14 @@
     announce(r);
     return true;
   }
-  const nameEl = $("myName");
-  nameEl.value = myName();
   function setMyName(value) {
     const v = cleanName(value) || guessName();
-    nameEl.value = v;
     store.set(NAME_KEY, v);
     if (room?.key && !checkName(room)) announce(room);
     if (room) render();
   }
-  nameEl.addEventListener("change", () => setMyName(nameEl.value));
   // In a room, this device's own chip at the top is where to rename it: it
-  // turns into a box, like the room's name. (The box at the foot of the page
-  // does the same.)
+  // turns into a box, like the room's name.
   let renamingDevice = false;
   function renameDevice() {
     if (!room) return;
@@ -1158,7 +1204,6 @@
   addEventListener("roomclosed", () => { renamingDevice = false; $("deviceNameInput").hidden = true; });
   $("nameKeep").onclick = () => setMyName(myName());
   $("nameChange").onclick = renameDevice;
-  nameEl.addEventListener("keydown", e => { if (e.key === "Enter") nameEl.blur(); });
 
   // ---------- rooms this device has opened ----------
   const recentRooms = () => { const a = store.get(RECENT_KEY, []); return Array.isArray(a) ? a.filter(r => r && CODE_RE.test(r.code)) : []; };
@@ -1375,7 +1420,9 @@
         break;
       case "error":
         if (msg.nonce) settle(r, msg.nonce);
-        else dispatchEvent(new Event("roomrefused")); // (an edit, the room's name: see whenAnswered)
+        // (An edit, the room's name: see whenAnswered. The room says what
+        // it refused; from a room that doesn't, it's taken for anything.)
+        else dispatchEvent(new CustomEvent("roomrefused", { detail: { for: typeof msg.for === "string" ? msg.for : "", id: msg.id } }));
         if (msg.message) toast(msg.message);
         break;
       default:
@@ -1404,6 +1451,14 @@
         if (res.status === 404) {
           forgetRoom(r.code);
           if (room === r && !r.ws) { r.status = "gone"; r.clips.clear(); r.outbox.clear(); render(); }
+          // Something shared from another app was on its way here: ask again
+          // where it should go, rather than lose it.
+          if (pendingShare?.code === r.code) {
+            const s = pendingShare;
+            pendingShare = null;
+            toast("That room is gone. Pick another for what was shared.");
+            pickShareRoom(s);
+          }
           return;
         }
         if (res.status === 429) r.why = "busy";
@@ -1565,6 +1620,7 @@
     const t = cleanTitle(title);
     const stem = cleanFileName(t || text.trim().split("\n")[0].slice(0, 40)).replace(/\.+$/, "") || "Text";
     sendFile(new File([text], stem + ".txt", { type: "text/plain" }), t);
+    setSecretNext(false); // (used up on this, though a file can't be secret)
     toast(r.status === "live" ? "Sent as a text file" : "It will send as a text file when the room is connected again.");
     return true;
   }
@@ -1708,7 +1764,8 @@
       && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
   });
   document.addEventListener("paste", e => {
-    if (!room || $("ask").open || room.status === "gone") return;
+    // (Not behind an open box: a question, the picture viewer.)
+    if (!room || document.querySelector("dialog[open]") || room.status === "gone") return;
     const dt = e.clipboardData;
     if (!dt) return;
     // Into a text box, copied cells (from Excel or Numbers) go in as text:
@@ -1811,7 +1868,10 @@
   let dragDepth = 0;
   const dragsFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
   const canDrop = () => room && room.status !== "gone";
-  document.addEventListener("dragenter", e => { if (canDrop() && dragsFiles(e)) { dragDepth++; dropEl.hidden = false; } });
+  // Behind an open box (a question, the picture viewer) a drop is taken
+  // (so the browser doesn't open the file in place of the page) but not sent.
+  const boxOpen = () => !!document.querySelector("dialog[open]");
+  document.addEventListener("dragenter", e => { if (canDrop() && dragsFiles(e)) { dragDepth++; dropEl.hidden = boxOpen(); } });
   document.addEventListener("dragleave", e => { if (canDrop() && dragsFiles(e) && --dragDepth <= 0) { dragDepth = 0; dropEl.hidden = true; } });
   document.addEventListener("dragover", e => { if (canDrop() && dragsFiles(e)) e.preventDefault(); });
   document.addEventListener("drop", e => {
@@ -1819,6 +1879,7 @@
     e.preventDefault();
     dragDepth = 0;
     dropEl.hidden = true;
+    if (boxOpen()) return;
     sendFiles(e.dataTransfer.files, takeTitle());
   });
 
@@ -1878,11 +1939,37 @@
       label(null);
     }
   }
+  // A PDF, viewed in the browser's own PDF viewer, in a new tab: decrypted
+  // here, and handed over as a PDF only (whatever else it might hold, the
+  // browser shows it as a PDF or not at all), so nothing leaves the device.
+  // The tab is opened at the tap, before the download (a tab opened after
+  // waiting would be blocked as a pop-up), and shown the PDF when it's ready.
+  const isPdf = c => c.mime === "application/pdf" || /\.pdf$/i.test(c.name);
+  async function viewPdf(c, btn) {
+    const tab = window.open("", "_blank");
+    if (!tab) return toast("The browser blocked the new tab. Allow pop-ups for this site, or download it.");
+    try { tab.opener = null; } catch {} // (the PDF gets no way back to this page)
+    try { tab.document.title = c.name; tab.document.body.textContent = "Opening " + c.name + "..."; } catch {}
+    btn.disabled = true;
+    try {
+      const data = await fetchFile(room, c);
+      const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+      tab.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60000);
+    } catch (e) {
+      tab.close();
+      toast(e instanceof Error && e.message && !/fetch/i.test(e.message) ? e.message : "Couldn't open it. Check your connection.");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // ---------- exporting ----------
-  // Everything in the room, decrypted, saved on this device. With files or
-  // pictures: one zip of them all (pictures at full size where the room
-  // has the original), and "Text clips.txt" with every text clip, oldest
-  // first. Text only: one .txt, or a zip with a file for each clip.
+  // Everything in the room, decrypted, saved on this device. Text clips:
+  // asked each time, one text file of them all (oldest first), or a file
+  // for each. With files or pictures too, it's a zip of them all (pictures
+  // at full size where the room has the original) with the text that way
+  // in it; text only, the one file is saved as it is, or the files zipped.
   let exporting = false;
   async function exportRoom() {
     const r = room;
@@ -1915,6 +2002,14 @@
       if (!how) return;
       if (how === true) return saveFile(te.encode(textExport(r, texts, [])), base + ".txt");
       return saveFile(makeZip(texts.map(c => ({ name: unique(textName(c)), bytes: te.encode(c.text), at: c.at }))), base + ".zip");
+    }
+    // With pictures or files too: the same choice for the text clips in
+    // the zip.
+    let eachText = false;
+    if (texts.length) {
+      const n = texts.length, how = await ask(`The zip will have ${n} text clip${n === 1 ? "" : "s"} in it too. Put ${n === 1 ? "it" : "them"} in one text file, or a file for each?`, "One file", false, "A file each");
+      if (!how || room !== r) return;
+      eachText = how === "alt";
     }
     exporting = true;
     render();
@@ -1949,9 +2044,15 @@
         progress(++done);
       }
       if (room !== r) return;
-      if (texts.length || missing.length) entries.push({ name: unique("Text clips.txt"), bytes: te.encode(textExport(r, texts, missing)), at: Date.now() });
+      // The text clips, as chosen; anything that couldn't be included is
+      // listed with them (in its own note when each clip has its own file).
+      let listed = "";
+      if (eachText) {
+        for (const c of texts) entries.push({ name: unique(textName(c)), bytes: te.encode(c.text), at: c.at });
+        if (missing.length) entries.push({ name: listed = unique("Not included.txt"), bytes: te.encode(["Not included:", ...missing.map(m => "- " + m), ""].join("\n")), at: Date.now() });
+      } else if (texts.length || missing.length) entries.push({ name: listed = unique("Text clips.txt"), bytes: te.encode(textExport(r, texts, missing)), at: Date.now() });
       saveFile(makeZip(entries), base + ".zip");
-      say(missing.length ? `Exported, except ${missing.length} (listed in Text clips.txt).` : "Exported.");
+      say(missing.length ? `Exported, except ${missing.length} (listed in ${listed}).` : "Exported.");
     } catch {
       toast("Couldn't export. Try again.");
     } finally {
@@ -1968,7 +2069,7 @@
   // sent it and when.
   function textExport(r, texts, missing) {
     const line = "-".repeat(40), out = [`${r.title || "Clipboard room"} (${fmtCode(r.code)})`, `Exported ${fullTime(Date.now())}: ${texts.length} text clip${texts.length === 1 ? "" : "s"}, oldest first.`, ""];
-    for (const c of texts) out.push(line, [c.title, c.secret && "secret", isMine(r, c) ? `${c.by} (this device)` : c.by, fullTime(c.at)].filter(Boolean).join(" · "), line, c.text, "");
+    for (const c of texts) out.push(line, [c.title, c.secret && "secret", c.by, fullTime(c.at)].filter(Boolean).join(" · "), line, c.text, "");
     if (missing.length) out.push(line, "Not included:", ...missing.map(m => "- " + m), "");
     return out.join("\n");
   }
@@ -2247,7 +2348,8 @@
   // bottom its size and its buttons.
   function clipEl(c, pending) {
     const card = clipCard(c, pending), acts = card.querySelector(".acts"), foot = card.querySelector(":scope > .foot");
-    const bottom = el("div", "bottom");
+    const bottom = el("div", "bottom"), less = card.querySelector(":scope > .less");
+    if (less) bottom.append(less);
     if (foot) bottom.append(foot);
     bottom.append(acts);
     card.append(bottom);
@@ -2287,7 +2389,7 @@
     const top = el("span", "mtop"), text = el("span", "mtext");
     top.append(name, sender);
     // Pinned (for everyone): a pin before its title, and tapping it unpins.
-    if (c.pinned && !pending) top.prepend(iconButton("pin", "Pinned to the top for everyone in the room. Unpin", () => setFlags(c, { pin: false }), "pinmark"));
+    if (c.pinned && !pending) top.prepend(iconButton("pin", "Pinned to the top for everyone in the room. Unpin", () => setFlags(c, { pin: false }), "icon pinmark"));
     text.append(top, time);
     const acts = el("div", "acts");
     meta.append(text, acts);
@@ -2349,7 +2451,16 @@
       // In the grid a card shows only the start of the text: tapping it
       // opens the whole clip in place, and again closes it. (Not when the
       // tap was on its link, or ended a selection.)
-      const toggle = () => { if (card.classList.toggle("open")) card.scrollIntoView({ block: "nearest" }); };
+      // Closing a long one scrolls back to it, rather than leaving the page
+      // far down where its end was.
+      const toggle = () => { card.classList.toggle("open"); card.scrollIntoView({ block: "nearest" }); };
+      // Opened, however long, it can be closed from its bar, which stays in
+      // sight at the bottom of the screen while any of the card is.
+      const less = iconLabel(el("button", "ghost small less"), "less", "Less");
+      less.type = "button";
+      less.title = "Show less";
+      less.onclick = toggle;
+      card.append(less); // (moved into its bar: see clipEl)
       body.onclick = e => {
         if (!isGrid() || e.target.closest("a, button") || String(getSelection())) return;
         toggle();
@@ -2420,6 +2531,10 @@
       iconLabel(dl, "download", "Download");
       dl.onclick = () => downloadFile(c, dl);
       acts.append(dl);
+      if (isPdf(c)) {
+        const view = iconButton("view", "View the PDF", () => viewPdf(c, view), "icon view");
+        acts.append(view);
+      }
       return card;
     }
     const copy = el("button", "ghost small copy cp");
@@ -2560,15 +2675,20 @@
           if (area) area.disabled = secretBox.disabled = false;
           ok.textContent = "Save";
           if (why !== "refused") toast(why === "lost" ? "The connection dropped before that was saved. Try again." : "The room didn't answer, so that wasn't saved. Try again.");
-        });
+        }, what => what.for === "edit" && (what.id === undefined || what.id === c.id));
       }
     };
     const name0 = name.value, text0 = area ? area.value : null, pin0 = pinBox.checked, secret0 = secretBox ? secretBox.checked : false;
     card.classList.add("editing", "open");
     card.querySelector(".meta").after(form);
-    (area || name).focus();
-    if (area) area.setSelectionRange(0, 0);
-    else name.select();
+    // Ready to type, with a keyboard. On a phone nothing is focused: the
+    // on-screen keyboard would cover the card, and the tap that closes it
+    // (on Pin to top, say) would be lost as the page moves under it.
+    if (hasKeyboard) {
+      (area || name).focus();
+      if (area) area.setSelectionRange(0, 0);
+      else name.select();
+    }
   }
   // A flag in a clip's details: set (true) or taken out.
   const setFlag = (meta, k, on) => { if (on) meta[k] = true; else delete meta[k]; };
@@ -2601,10 +2721,14 @@
     if (!same || body) meta.edited = Date.now(); // (pinned or made secret: not "edited")
     return sendEdit(r, c, meta, body);
   }
-  // Pin or unpin a clip (or any flag) straight from its card.
+  // Pin or unpin a clip (or any flag) straight from its card. From the clip
+  // as it is now, not as its card was drawn: another device may have
+  // changed it since (while it was being edited here, its card isn't drawn
+  // again), and that change must stay.
   async function setFlags(c, patch) {
     const r = room;
     if (!r || !unlocked()) return;
+    c = r.clips.get(c.id) || c;
     const meta = { ...c.m };
     for (const [k, on] of Object.entries(patch)) setFlag(meta, k, on);
     return sendEdit(r, c, meta, null);
@@ -2630,9 +2754,10 @@
 
   // Something sent that the room answers by sending it back (an edit, the
   // room's name). `fail(why)` if it isn't: "refused" (the room said why, in
-  // a toast already), "lost" (the line dropped) or "timeout". Returns what to
-  // call when it's back.
-  function whenAnswered(fail, ms = 8000) {
+  // a toast already), "lost" (the line dropped) or "timeout". `mine(what)`:
+  // whether a refusal ({for, id}) is of this, and not of something else
+  // sent meanwhile. Returns what to call when it's back.
+  function whenAnswered(fail, mine, ms = 8000) {
     const ac = new AbortController();
     const end = why => {
       if (ac.signal.aborted) return;
@@ -2641,7 +2766,7 @@
       if (why) fail(why);
     };
     const timer = setTimeout(() => end("timeout"), ms);
-    addEventListener("roomrefused", () => end("refused"), { signal: ac.signal });
+    addEventListener("roomrefused", e => { if (!e.detail?.for || mine(e.detail)) end("refused"); }, { signal: ac.signal });
     addEventListener("roomlost", () => end("lost"), { signal: ac.signal });
     addEventListener("roomclosed", () => end(""), { signal: ac.signal });
     return () => end("");
@@ -2684,7 +2809,7 @@
         r.title = prev;
         render();
         if (why !== "refused") toast("The room's name wasn't saved. Try again.");
-      });
+      }, what => what.for === "title");
       render();
     } catch { toast("Couldn't save that. Try again."); }
   }
@@ -2719,12 +2844,21 @@
     for (const e of clipsEl.querySelectorAll(".clip.open:not(.editing)")) e.classList.remove("open");
     for (const e of clipsEl.querySelectorAll(".clip.k-text > .body")) gridStop(e);
   }
-  $("viewBtn").onclick = () => {
+  // Changing how the clips are laid out (or their order) redraws
+  // everything under the button: the button itself stays where it is on
+  // screen, so the page doesn't jump away from where it was tapped.
+  function inPlace(button, change) {
+    const before = button.getBoundingClientRect().top;
+    change();
+    const moved = button.getBoundingClientRect().top - before;
+    if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+  }
+  $("viewBtn").onclick = () => inPlace($("viewBtn"), () => {
     view = { grid: "fill", fill: "list", list: "grid" }[view];
     store.set(VIEW_KEY, view);
     showView();
     toast(VIEWS[view][1]);
-  };
+  });
   showView();
 
   // Light or dark: "auto" follows the device, or the choice kept on this
@@ -2810,13 +2944,13 @@
     b.title = `Order: ${name}`;
     b.setAttribute("aria-label", `Order: ${name}. Change it`);
   }
-  $("sortBtn").onclick = () => {
+  $("sortBtn").onclick = () => inPlace($("sortBtn"), () => {
     sort = { new: "old", old: "who", who: "new" }[sort];
     store.set(SORT_KEY, sort);
     showSort();
     toast(SORTS[sort][1]);
     if (room) render();
-  };
+  });
   showSort();
 
   // Searching the room's clips: on this device only (they're decrypted
@@ -2841,7 +2975,15 @@
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSearch(); $("searchBtn").focus(); }
     else if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
   });
-  $("searchInput").addEventListener("blur", () => { if (room && !room.query) { room.searchOpen = false; render(); } });
+  // Left empty, it closes: except when it's the search button taking the
+  // focus, whose own press closes it (closing here would have the press
+  // open it again). Pressing the button keeps the focus in the box, for
+  // browsers that don't say where the focus went.
+  $("searchInput").addEventListener("blur", e => {
+    if (e.relatedTarget === $("searchBtn")) return;
+    if (room && !room.query) { room.searchOpen = false; render(); }
+  });
+  $("searchBtn").addEventListener("mousedown", e => { if (document.activeElement === $("searchInput")) e.preventDefault(); });
   document.addEventListener("keydown", e => {
     if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || !room || room.status === "gone" || document.querySelector("dialog[open]")) return;
     const t = e.target;
@@ -2862,7 +3004,6 @@
     roomEl.hidden = !room;
     $("backBtn").hidden = !room;
     $("status").hidden = !room;
-    $("nameFoot").hidden = !!room;
     updateTitle();
     if (!room) { renderRecent(); return; }
     const r = room;
@@ -3159,6 +3300,63 @@
     $("joinCode").blur();
     go(code);
   };
+  // Joining by scanning a room's QR code (its Invite shows one on a
+  // computer), with the camera, read in this browser (BarcodeDetector):
+  // nothing is sent anywhere, and the room opens as soon as one is seen.
+  // Where the browser can't read QR codes (Safari, Firefox), a phone's own
+  // camera app can: it opens the room's link.
+  const canScan = "BarcodeDetector" in window && !!navigator.mediaDevices?.getUserMedia && window.isSecureContext;
+  $("scanBtn").hidden = !canScan;
+  $("scanHint").hidden = canScan || hasKeyboard;
+  iconLabel($("scanBtn"), "scan", "Scan");
+  iconLabel($("scanClose"), "close", "Close");
+  let scanning = null; // {stop}
+  async function scanCode() {
+    if (scanning) return;
+    let formats = [];
+    try { formats = await BarcodeDetector.getSupportedFormats(); } catch {}
+    if (!formats.includes("qr_code")) return toast("This browser can't read QR codes. Use your camera app, or type the code.");
+    const dlg = $("scanner"), video = $("scanVideo"), say = (msg, bad = false) => { $("scanText").textContent = msg; $("scanText").classList.toggle("bad", bad); };
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false }); }
+    catch (e) {
+      return toast(e && e.name === "NotAllowedError" ? "The camera wasn't allowed. Allow it for this site to scan, or type the code." : "Couldn't open the camera.");
+    }
+    const detector = new BarcodeDetector({ formats: ["qr_code"] });
+    let timer = 0;
+    const stop = () => {
+      if (scanning?.stop !== stop) return;
+      scanning = null;
+      clearTimeout(timer);
+      for (const t of stream.getTracks()) t.stop();
+      video.srcObject = null;
+      if (dlg.open) dlg.close();
+    };
+    scanning = { stop };
+    say("Point the camera at a room's QR code");
+    video.srcObject = stream;
+    dlg.showModal();
+    video.play().catch(() => {});
+    const look = async () => {
+      if (scanning?.stop !== stop) return;
+      try {
+        if (video.readyState >= 2) {
+          for (const found of await detector.detect(video)) {
+            const text = String(found.rawValue || ""), code = codeFrom(text);
+            if (code) { stop(); $("joinCode").value = ""; return go(code); }
+            say(codeFrom(text, true) ? OLD_ROOM : "That QR code isn't a Clipboard room.", true);
+          }
+        }
+      } catch {}
+      timer = setTimeout(look, 150);
+    };
+    look();
+  }
+  $("scanBtn").onclick = scanCode;
+  $("scanClose").onclick = () => scanning?.stop();
+  $("scanner").addEventListener("close", () => scanning?.stop());
+  addEventListener("pagehide", () => scanning?.stop());
+
   $("codeBtn").onclick = async () => {
     if (room && await copyText(room.code)) toast(`Copied the code ${fmtCode(room.code)}`);
   };

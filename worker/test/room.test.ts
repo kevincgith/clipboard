@@ -452,7 +452,8 @@ describe("a room", () => {
     expect((await b.next("clip", (m) => m.clip!.id === file.id)).clip!.meta).toBe("cmVuYW1lZA==");
     expect(await (await download(id, file.id)).arrayBuffer()).toEqual(pattern(3000).buffer);
     edit(file.id, "cmVuYW1lZA==", pattern(100));
-    expect((await a.next("error")).message).toMatch(/renamed, but not changed/);
+    // (Saying which edit it refused, so the page leaves any other waiting.)
+    expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/renamed, but not changed/), for: "edit", id: file.id });
     // Still one of each, in their places.
     const clips = await (await connect(id)).synced();
     expect(clips.map((m) => [m.clip!.id, m.clip!.meta])).toEqual([[text.id, "ZWRpdGVk"], [file.id, "cmVuYW1lZA=="]]);
@@ -460,7 +461,7 @@ describe("a room", () => {
     b.send({ t: "delete", id: text.id });
     await a.next("deleted");
     edit(text.id, "bGF0ZQ==");
-    expect((await a.next("error")).message).toMatch(/gone/);
+    expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/gone/), for: "edit", id: text.id });
   });
 
   it("leaves a file let go while a rename waited as it is", async () => {
@@ -497,7 +498,7 @@ describe("a room", () => {
     b.send({ t: "title", title: "" });
     expect((await a.next("title", (m) => (m as { title?: string }).title === "")).t).toBe("title");
     a.send({ t: "title", title: "A".repeat(600) });
-    expect((await a.next("error")).message).toMatch(/understood/);
+    expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/understood/), for: "title" });
   });
 
   it("refuses what it can't take, says why, and stays open", async () => {
@@ -518,7 +519,10 @@ describe("a room", () => {
     const a = await connect(id);
     await a.synced();
     for (let i = 0; i < 30; i++) a.send({ t: "name", name: NAME_MAC });
-    expect((await a.next("error")).message).toMatch(/Slow down/);
+    expect(await a.next("error")).toMatchObject({ message: expect.stringMatching(/Slow down/), for: "name" });
+    // An edit refused for going too fast says which clip it was for.
+    a.ws.send(joinFrame({ t: "edit", id: 42, meta: META }));
+    expect(await a.next("error", (m) => (m as { for?: string }).for === "edit")).toMatchObject({ id: 42 });
   });
 
   it("empties a big file a week after it's posted, leaving a note; keeps small clips", async () => {

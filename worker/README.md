@@ -55,7 +55,9 @@ consistent and has no sockets; polling a database wouldn't be instant.)
   encrypted meta, set with an edit: the server can't tell them apart from any other edit. `nonce` is the sender's own id
   for a clip: one sent again with the same nonce (after a dropped connection) isn't added twice.
 - A message that can't be taken (empty, too big, over the rate) is answered
-  `{"t":"error","message","nonce?"}`; malformed ones are too, and the socket stays open.
+  `{"t":"error","message","for?","id?","nonce?"}`; malformed ones are too, and the socket stays open.
+  `for` is what was refused ("clip", "edit", "title", "name", "delete", "clear"), with an edit's clip
+  `id` and a clip's `nonce`, so the page undoes only that (not, say, a rename still waiting).
   `{"t":"ping"}` is answered `{"t":"pong"}` without waking the room.
 - `GET /rooms/<id>/files/<clip>` (from an allowed page) is a file's encrypted bytes, streamed from its
   rows, as `application/octet-stream` with `Content-Disposition: attachment` and `nosniff`. The page
