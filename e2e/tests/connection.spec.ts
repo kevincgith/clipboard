@@ -5,6 +5,11 @@ import { test, expect } from "@playwright/test";
 import { Device, newRoom, enter, sendText, card, clips, toast, statusText, live, remember, expectNothingReadableSent } from "./support/app";
 import crypto from "node:crypto";
 
+// The tests here run in order and share what they set up (the same devices,
+// often a room): after one fails, the rest are skipped rather than run without
+// what they need, so only the real failure is reported.
+test.describe.configure({ mode: "serial" });
+
 let a: Device, b: Device, code: string;
 const all: Device[] = [];
 test.beforeAll(async ({ browser }) => {

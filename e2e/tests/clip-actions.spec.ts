@@ -6,6 +6,11 @@ import { clipboardText, clipboardTypes, download } from "./support/page";
 import { solidPng, noisyPng, pdf } from "./support/files";
 import crypto from "node:crypto";
 
+// The tests here run in order and share what they set up (the same devices,
+// often a room): after one fails, the rest are skipped rather than run without
+// what they need, so only the real failure is reported.
+test.describe.configure({ mode: "serial" });
+
 let a: Device, b: Device;
 test.beforeAll(async ({ browser }) => {
   a = await Device.open(browser, { name: "Kitchen Laptop" });

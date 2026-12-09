@@ -6,6 +6,11 @@ import { Device, newRoom, enter, sendText, settled, attach, card, clips, toast, 
 import { clipboardText } from "./support/page";
 import crypto from "node:crypto";
 
+// The tests here run in order and share what they set up (the same devices,
+// often a room): after one fails, the rest are skipped rather than run without
+// what they need, so only the real failure is reported.
+test.describe.configure({ mode: "serial" });
+
 let a: Device, b: Device, code: string;
 const all: Device[] = [];
 const device = async (browser: import("@playwright/test").Browser, name: string | null, contextOptions = {}) => {

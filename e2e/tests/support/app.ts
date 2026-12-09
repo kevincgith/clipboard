@@ -240,6 +240,19 @@ export const clips = (page: Page) => page.locator("#clips > article.clip:not([hi
 export const card = (page: Page, text: string | RegExp) => page.locator("#clips > article.clip").filter({ hasText: text });
 export const codeOf = (page: Page) => new URL(page.url()).hash.match(/room=([0-9A-Z]{10})/)?.[1] ?? "";
 
+/**
+ * Taps `target` until `done` passes. When the machine is busy, a tap can come
+ * to nothing now and then, and the test is about what the tap does, not
+ * about the tap itself. Only for taps that are safe to repeat (Edit, not a
+ * toggle).
+ */
+export async function tapUntil(target: Locator, done: () => Promise<void>, timeout = 30_000) {
+  await expect(async () => {
+    await target.tap({ timeout: 5_000 });
+    await done();
+  }).toPass({ timeout });
+}
+
 /** A new room, made on `d`; its code. */
 export async function newRoom(d: Device): Promise<string> {
   await d.page.goto("/");

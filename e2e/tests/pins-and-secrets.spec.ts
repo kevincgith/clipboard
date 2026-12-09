@@ -5,6 +5,11 @@ import { test, expect, type Page } from "@playwright/test";
 import { Device, newRoom, enter, sendText, clearRoom, card, clips, toast, expectNothingReadableSent } from "./support/app";
 import { clipboardText } from "./support/page";
 
+// The tests here run in order and share what they set up (the same devices,
+// often a room): after one fails, the rest are skipped rather than run without
+// what they need, so only the real failure is reported.
+test.describe.configure({ mode: "serial" });
+
 const PIN = "Pin to the top, for everyone in the room";
 const UNPIN = "Pinned to the top for everyone in the room. Unpin";
 const pinButton = (page: Page, text: string) => card(page, text).getByRole("button", { name: PIN, exact: true });

@@ -3,6 +3,11 @@
 import { test, expect } from "@playwright/test";
 import { Device, newRoom, enter, sendText, card, toast, live, codeOf, expectNothingReadableSent } from "./support/app";
 
+// The tests here run in order and share what they set up (the same devices,
+// often a room): after one fails, the rest are skipped rather than run without
+// what they need, so only the real failure is reported.
+test.describe.configure({ mode: "serial" });
+
 let host: Device, code: string;
 const devices: Device[] = [];
 const device = async (browser: import("@playwright/test").Browser, name: string, contextOptions = {}) => {

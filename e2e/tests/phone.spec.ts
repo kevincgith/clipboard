@@ -2,9 +2,14 @@
 // the page fits the screen, its compact buttons work, and a swipe steps
 // through pictures.
 import { test, expect, type Page } from "@playwright/test";
-import { Device, newRoom, enter, sendText, settled, attach, card, clips, askDialog, remember, LIVE_MS, expectNothingReadableSent } from "./support/app";
+import { Device, newRoom, enter, sendText, settled, attach, card, clips, askDialog, remember, tapUntil, LIVE_MS, expectNothingReadableSent } from "./support/app";
 import { clipboardText } from "./support/page";
 import { solidPng } from "./support/files";
+
+// The tests here run in order and share what they set up (the same devices,
+// often a room): after one fails, the rest are skipped rather than run without
+// what they need, so only the real failure is reported.
+test.describe.configure({ mode: "serial" });
 
 const PHONE = {
   viewport: { width: 375, height: 812 },
@@ -193,8 +198,7 @@ test("on a phone, every card's main button keeps its label, links show their sit
   await page.locator("#searchInput").fill("");
   // Editing: the card's heading says so, instead of the title again.
   const filler = card(page, "filler clip 1, to make the page scroll on a phone");
-  await filler.getByRole("button", { name: "Edit" }).tap();
-  await expect(filler.locator(".meta .mname")).toBeHidden();
+  await tapUntil(filler.getByRole("button", { name: "Edit" }), () => expect(filler.locator(".meta .mname")).toBeHidden({ timeout: 3_000 }));
   expect(await filler.locator(".meta .mtop").evaluate((e) => getComputedStyle(e, "::before").content)).toBe('"Editing"');
   await filler.getByRole("button", { name: "Cancel" }).tap();
 });

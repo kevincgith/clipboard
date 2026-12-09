@@ -6,6 +6,11 @@ import { test, expect, type Page, type Locator } from "@playwright/test";
 import { Device, newRoom, enter, sendText, settled, attach, clearRoom, deleteClip, card, clips, toast, expectNothingReadableSent } from "./support/app";
 import { solidPng } from "./support/files";
 
+// The tests here run in order and share what they set up (the same devices,
+// often a room): after one fails, the rest are skipped rather than run without
+// what they need, so only the real failure is reported.
+test.describe.configure({ mode: "serial" });
+
 let a: Device, b: Device;
 test.beforeAll(async ({ browser }) => {
   a = await Device.open(browser, { name: "Kitchen Laptop" });

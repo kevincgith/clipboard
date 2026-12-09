@@ -5,6 +5,11 @@
 import { test, expect, type BrowserContext } from "@playwright/test";
 import { Device, newRoom, live, codeOf, expectNothingReadableSent } from "./support/app";
 
+// The tests here run in order and share what they set up (the same devices,
+// often a room): after one fails, the rest are skipped rather than run without
+// what they need, so only the real failure is reported.
+test.describe.configure({ mode: "serial" });
+
 /** This context's camera shows `png` (a data URL) turned `turn` degrees, or a blank white picture. */
 async function fakeCamera(context: BrowserContext, png: string | null, turn = 0) {
   await context.addInitScript(([src, turn]) => {
