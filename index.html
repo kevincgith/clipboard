@@ -192,6 +192,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   }
   input[type=text]:focus, input[type=search]:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .plus { margin: 0 3px; color: var(--faint); font-size: .85em; }
   kbd { font: 600 .78em var(--sans); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; background: var(--card); color: var(--muted); white-space: nowrap; }
 
 
@@ -493,6 +494,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
      sit the pin high), drawn a little in from the edge, tight to the title. */
   .clip .meta .pinmark { align-self: center; width: 20px; height: 20px; margin: -2px -6px -2px -3px; color: var(--accent); }
   .clip .meta .pinmark svg.i { width: 15px; height: 15px; }
+  .clip .meta .pinmark.off { color: var(--faint); }
+  .clip .meta .pinmark.off:hover { color: var(--accent); }
+  .clips .clip.editing .meta .pinmark.off { display: none; }
   /* A secret: dots until Reveal. */
   .clip .body.secret:not(.revealed) > :not(.mask):not(.reveal), .clip .body.secret.revealed > .mask { display: none; }
   .clip .txt.mask { font: 600 var(--fs-md)/1.4 var(--mono); letter-spacing: .2em; color: var(--muted); }
@@ -2389,7 +2393,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const top = el("span", "mtop"), text = el("span", "mtext");
     top.append(name, sender);
     // Pinned (for everyone): a pin before its title, and tapping it unpins.
-    if (c.pinned && !pending) top.prepend(iconButton("pin", "Pinned to the top for everyone in the room. Unpin", () => setFlags(c, { pin: false }), "icon pinmark"));
+    // The pin, before the title: one tap pins a clip to the top (or takes
+    // it off), for everyone. Lit on a pinned clip; faint on the rest.
+    if (!pending) {
+      top.prepend(iconButton("pin", c.pinned ? "Pinned to the top for everyone in the room. Unpin" : "Pin to the top, for everyone in the room", async () => {
+        const now = room?.clips.get(c.id) || c; // (as it is now: another device may have just changed it)
+        if (await setFlags(now, { pin: !now.pinned }) === "sent") toast(now.pinned ? "Unpinned." : "Pinned to the top.");
+      }, "icon pinmark " + (c.pinned ? "on" : "off")));
+    }
     text.append(top, time);
     const acts = el("div", "acts");
     meta.append(text, acts);
@@ -2854,7 +2865,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (moved) window.scrollBy({ top: moved, behavior: "instant" });
   }
   $("viewBtn").onclick = () => inPlace($("viewBtn"), () => {
-    view = { grid: "fill", fill: "list", list: "grid" }[view];
+    // Whole or filling only matters with pictures: without any, the two
+    // grids look the same, so it goes straight from the grid to the list.
+    const pictures = !!room && [...room.clips.values()].some(c => c.kind === "image");
+    view = { grid: pictures ? "fill" : "list", fill: "list", list: "grid" }[view];
     store.set(VIEW_KEY, view);
     showView();
     toast(VIEWS[view][1]);
@@ -3211,11 +3225,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   iconLabel($("attachBtn"), "attach", "Attach");
   iconLabel($("sealed"), "lock", "End-to-end encrypted");
   iconLabel($("dropInner"), "attach", "Drop to send it");
+  // A shortcut's keys, with a "+" between them: ⌘ + V.
+  const keys = (...names) => names.flatMap((k, i) => i ? [el("span", "plus", "+"), el("kbd", "", k)] : [el("kbd", "", k)]);
   if (hasKeyboard) {
-    $("sendHint").append(el("kbd", "", MOD), " ", el("kbd", "", "Enter"));
+    $("sendHint").append(...keys(MOD, "Enter"));
     const tip = $("tip");
     tip.hidden = false;
-    tip.append("Tip: press ", el("kbd", "", MOD), " ", el("kbd", "", "V"), " anywhere on the page to send what's on your clipboard straight away.");
+    tip.append("Tip: press ", ...keys(MOD, "V"), " anywhere on the page to send what's on your clipboard straight away.");
   } else {
     textEl.rows = 2;
   }
