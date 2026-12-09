@@ -59,6 +59,8 @@ Reviewed 9 December 2026. Recommendations only; nothing in here has been built.
 
 ## The top 5 opportunities
 
+> **Status (all five built):** F-01, F-02, F-04 and F-05 in full. F-03 in full: a spare code and key are made while the home page sits idle (kept only in the page's memory, never sent until **New room** is tapped, never used twice), the key is made while a code is typed, and pasting joins. Each has a page test.
+
 1. **A dead connection says "Live" for over a minute (F-01).** Out of signal (a lift or a tunnel), a clip sent from the phone shows "Live" and "sending..." for **76 s**. Only then does the page notice and reconnect; the clip arrived after 79 s. This is the most common real-world failure for a "paste and go" app, and the user can't see it. Checking quickly after each send fixes it.
 2. **Make the wait for the encryption key happen before anyone taps (F-03).** Derive a fresh code and key in the background when the home page loads, so **New room** opens at once even on an old phone. Start deriving as soon as a valid code is typed or pasted, and join on paste without a tap. The KDF stays the same; the wait just moves out of sight.
 3. **On a phone, put the paste button first (F-02).** On a phone, the big blue button is a greyed-out **Send**, while **Paste**, the one-tap path, is a small text button. On a new device, a name prompt also pushes the composer down. Make Paste the primary button whenever the box is empty, and fold the name prompt into one line.
@@ -101,6 +103,8 @@ Checked and fine:
 - **Service-worker updates:** nothing to update, since the page is never cached.
 
 ## Quick wins (each well under a day)
+
+> **Status:** all built, with page tests.
 
 1. **F-01:** a fast check after each send, plus the `offline` listener.
 2. **F-02:** Paste as the primary button when the box is empty, and a one-line name prompt.

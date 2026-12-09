@@ -89,6 +89,19 @@ test("a room on a phone fits the screen, with Paste and Attach to hand and no ke
   await expect(card(laptop.page, "sent from the phone, by tapping Send").locator(".sender")).toHaveText("iPhone");
 });
 
+test("on a phone, a tap on the pin pins a clip and another unpins it, and the pin goes faint at once", async () => {
+  const { page } = phone;
+  const c = card(page, "sent from the phone, by tapping Send");
+  const faint = await card(page, "sent from the laptop to the phone").locator(".pinmark").evaluate((e) => getComputedStyle(e).color);
+  await c.locator(".pinmark").tap();
+  await expect(c.locator(".pinmark")).toHaveClass(/\bon\b/);
+  await expect(c.locator(".pinmark")).not.toHaveCSS("color", faint);
+  await c.locator(".pinmark").tap();
+  await expect(c.locator(".pinmark")).toHaveClass(/\boff\b/);
+  // (Not left lit until the next tap somewhere else, as a touch's "hover" would.)
+  await expect(c.locator(".pinmark")).toHaveCSS("color", faint);
+});
+
 test("on a phone, Copy, Edit and the compact Clear all button work", async () => {
   const { page } = phone;
   const c = card(page, "sent from the laptop to the phone");

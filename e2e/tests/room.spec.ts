@@ -293,3 +293,31 @@ test("pasting a room's link into Join opens the room, with no tap on Join", asyn
   await live(d.page);
   expect(codeOf(d.page)).toBe(code);
 });
+
+test("New room has its key made already: a spare room is made ready while the home page is open", async ({ browser }) => {
+  const d = await device(browser, "Slow Old Phone");
+  // Making a key is slow (as on an old phone), and each making is noted.
+  await d.context.addInitScript(() => {
+    const w = window as unknown as { kdf: number[] };
+    w.kdf = [];
+    const real = crypto.subtle.deriveBits.bind(crypto.subtle);
+    crypto.subtle.deriveBits = async (...a: Parameters<SubtleCrypto["deriveBits"]>) => {
+      const pbkdf2 = (a[0] as { name?: string })?.name === "PBKDF2";
+      if (pbkdf2) w.kdf.push(Date.now());
+      const r = await real(...a);
+      if (pbkdf2) await new Promise((x) => setTimeout(x, 3000));
+      return r;
+    };
+  });
+  await d.page.goto("/");
+  await expect.poll(() => d.page.evaluate(() => (window as unknown as { kdf: number[] }).kdf.length)).toBe(1); // made while the page sits there
+  await d.page.waitForTimeout(3200); // (and done)
+  const tapped = Date.now();
+  await d.page.getByRole("button", { name: "New room" }).click();
+  await live(d.page);
+  const made = await d.page.evaluate(() => (window as unknown as { kdf: number[] }).kdf);
+  expect(made.filter((t) => t >= tapped)).toEqual([]); // none made after the tap
+  // Back home: another spare is made ready (the first is never used twice).
+  await d.page.getByRole("button", { name: "Leave the room" }).click();
+  await expect.poll(() => d.page.evaluate(() => (window as unknown as { kdf: number[] }).kdf.length)).toBe(2);
+});

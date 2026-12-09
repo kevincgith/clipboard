@@ -462,7 +462,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   footer.credit { margin: 28px 0 4px; text-align: center; font-size: var(--fs-xs); color: var(--faint); }
   footer.credit p { margin: 0 0 4px; }
   footer.credit a, footer.credit .by { color: var(--muted); text-decoration: none; }
-  footer.credit a:hover { color: var(--text); text-decoration: underline; }
+  @media (hover: hover) { footer.credit a:hover { color: var(--text); text-decoration: underline; } }
   footer.credit .gh { width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; }
 
   /* ---------- toast & dialogs ---------- */
@@ -533,7 +533,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .meta .pinmark { align-self: center; width: 20px; height: 20px; margin: -2px -6px -2px -3px; color: var(--accent); }
   .clip .meta .pinmark svg.i { width: 15px; height: 15px; }
   .clip .meta .pinmark.off { color: var(--faint); }
-  .clip .meta .pinmark.off:hover { color: var(--accent); }
+  @media (hover: hover) { .clip .meta .pinmark.off:hover { color: var(--accent); } } /* (only with a mouse: a tap leaves "hover" on what it touched, and an unpinned pin would stay lit) */
   /* While a card is being edited, its editor's "Pin to top" is where to pin. */
   .clips .clip.editing .meta .pinmark { display: none; }
   /* A secret: dots until Reveal. */
@@ -719,7 +719,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
     <footer class="note">
       <!-- The short of it; the rest is in the privacy dialog. -->
-      <p>Anyone with the room code can see and delete what's here. A room goes 30 days after it was last used, and its files over 5 MB after 7 days unused. <button class="link" id="noteSecurity" type="button">More about privacy</button></p>
+      <p>Anyone with the room code can see and delete what's here. A room goes after 30 days inactive, and its files over 5 MB once it's been inactive for 7 days. <button class="link" id="noteSecurity" type="button">More about privacy</button></p>
       <p><button class="danger small" id="deleteRoom" type="button" title="Delete every clip, for everyone, and take the room off this device's list">Delete room</button></p>
     </footer>
   </section>
@@ -796,7 +796,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
   <h3>How long things are kept</h3>
   <ul>
-    <li>Text, pictures and files up to 5 MB stay as long as the room. Files over 5 MB are deleted once the room has gone 7 days without being opened or sent to (each use starts the 7 days again), to free up space; a note with the file's name stays in their place.</li>
+    <li>Text, pictures and files up to 5 MB stay as long as the room. Files over 5 MB are deleted once the room has been inactive for 7 days (no one opening it or sending to it; any use starts the 7 days again), to free up space; a note with the file's name stays in their place.</li>
     <li>A room holds up to 500 MB; past that, its oldest clips go first.</li>
     <li>Delete and Clear all remove clips from the server straight away, for everyone.</li>
     <li>A room, and everything still in it, is removed 30 days after it was last opened or added to. There are no accounts.</li>
@@ -1139,7 +1139,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       return { ...base, kind: "image", mime: meta.mime, name: meta.name ? cleanFileName(meta.name) : "", w: dim(meta.w), h: dim(meta.h), size: bytes.byteLength, blob, url: URL.createObjectURL(blob),
         original, osize: original && Number.isSafeInteger(meta.osize) ? meta.osize : 0 };
     }
-    // `expired`: a big file whose body the room deleted after 7 days unused.
+    // `expired`: a big file whose body the room deleted after 7 days inactive.
     return { ...base, kind: "file", name: cleanFileName(meta.name), mime: typeof meta.mime === "string" ? meta.mime.slice(0, 100) : "", size: Math.max(0, c.size - SEAL_OVERHEAD),
       original: meta.original === true, expired: c.size === 0 };
   }
@@ -2059,7 +2059,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       if (res.status !== 429 || !wait || tries >= 5) break;
       await wait(Number(res.headers.get("Retry-After")) || 60);
     }
-    if (res.status === 404) throw new Error("That file is gone: it was deleted, or (over 5 MB) the room went 7 days unused.");
+    if (res.status === 404) throw new Error("That file is gone: it was deleted, or (over 5 MB) the room was inactive for 7 days.");
     if (res.status === 429) throw new Error("Too many downloads at once. Wait a minute and try again.");
     if (!res.ok || !res.body) throw new Error("Couldn't download it. Try again.");
     const reader = res.body.getReader(), parts = [];
@@ -2201,7 +2201,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       }
       for (const c of files) {
         if (room !== r) return;
-        if (c.expired) { missing.push(`${c.name} (deleted after 7 days unused)`); progress(++done); continue; }
+        if (c.expired) { missing.push(`${c.name} (deleted: the room was inactive for 7 days)`); progress(++done); continue; }
         try { entries.push({ name: unique(c.name), bytes: await fetchFile(r, c, undefined, wait), at: c.at }); }
         catch (e) { missing.push(`${c.name} (${e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "couldn't be downloaded"})`); }
         progress(++done);
@@ -2590,8 +2590,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       card.append(el("div", "foot", (c.w && c.h ? `${c.w} × ${c.h} · ` : "") + fmtBytes(c.size) + (c.osize ? ` · full size ${fmtBytes(c.osize)}` : "")));
     } else if (c.kind === "file") {
       const box = el("div", "file" + (c.expired ? " expired" : "")), info = el("div", "grow");
-      const note = el("span", "", c.expired ? "Deleted after 7 days unused, to free up space" : `${fmtBytes(c.size)} · ${fileType(c)}`);
-      if (c.expired) note.title = "Files over 5 MB are kept until the room goes 7 days without being opened or sent to. Everything else stays as long as the room.";
+      const note = el("span", "", c.expired ? "Deleted after the room was inactive for 7 days" : `${fmtBytes(c.size)} · ${fileType(c)}`);
+      if (c.expired) note.title = "Files over 5 MB are deleted once the room has been inactive for 7 days (no one opening it or sending to it). Everything else stays as long as the room.";
       if (c.title) info.append(el("b", "", c.name)); // (with no title, the name is the card's title)
       info.append(note);
       box.append(icon("file"), info);
@@ -3434,6 +3434,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (!code && codeFrom(location.hash, true)) toast(OLD_ROOM);
     if (code) openRoom(code);
     else if (room) closeRoom();
+    if (!code) whenIdle(prepareSpare);
     if (location.hash && !code) history.replaceState(null, "", location.pathname + location.search);
     render();
     window.scrollTo(0, 0);
@@ -3468,6 +3469,23 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   addEventListener("beforeunload", e => { if (unsent(room)) { e.preventDefault(); e.returnValue = ""; } });
   $("brand").onclick = e => { e.preventDefault(); leave(); };
   $("backBtn").onclick = () => leave();
+  // A spare room, made ready while the home page sits there: a fresh code
+  // and its key (the slow step, on purpose), so New room only has to tell
+  // the server its id. It stays in this page's memory: nothing is sent
+  // unless New room is tapped, and it's never used twice.
+  let spare = null;
+  function prepareSpare() {
+    if (spare || room || location.protocol === "file:") return;
+    const code = randomCode();
+    spare = code;
+    roomKeys(code).catch(() => { if (spare === code) spare = null; });
+  }
+  const whenIdle = f => "requestIdleCallback" in window ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 300);
+  function takeSpare() {
+    const code = spare;
+    spare = null;
+    return code;
+  }
   $("newRoom").onclick = async () => {
     if (location.protocol === "file:") return toast(`Rooms need the website: open ${SITE} instead of the file.`);
     const b = $("newRoom");
@@ -3477,7 +3495,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       // The code is made here and never sent: the server is told only the
       // room id it turns into. (An id that's taken: try another code.)
       for (let tries = 0; tries < 3; tries++) {
-        const code = randomCode(), { id } = await roomKeys(code);
+        const code = (tries === 0 && takeSpare()) || randomCode(), { id } = await roomKeys(code);
         const res = await fetch(`${API}/rooms`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
         if (res.status === 201) {
           if (pendingShare && pendingShare.code === null) pendingShare.code = code; // shared from another app: it goes here
