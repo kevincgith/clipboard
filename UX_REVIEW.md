@@ -84,11 +84,11 @@ Severity: High (hurts the main job or misleads), Medium (friction, or a clear ga
 | F-09 | Long text | Opening a 400-line log on the phone made an 18,685 pt tall card. You scroll past all of it to reach the next clip; the **Less** bar helps only once you find it. | Logs and code dumps are common clipboard content. | Cap an opened card at about 70 vh with its own scroll, and keep **Less** and **Copy** visible. Beyond ~200 lines, also offer **Save as .txt**. | Medium | S | None | `index.html:2556` (toggle), CSS `.grid .clip.open` |
 | F-10 | Privacy explainer | The privacy dialog is 3,374 characters. The diagram is good, but the three facts that matter come after it, and you have to scroll on a phone. | Trust needs the gist in five seconds. Most people will never read all of it. | Start with 3 lines: "The code never leaves your devices." "The server stores only encrypted data, under an id it can't turn back into the code." "Anyone with the code can read and delete." Then a **How it works** disclosure (`<details>`) with the diagram and the rest. Drop **Got it** for a close button. | Medium | S | Positive: clearer. | `index.html:738-785` |
 | F-11 | Sent / arrived feedback | The "Sent" toast shows when a clip is handed to the socket, not when the room has it, so it showed "Sent" with nothing getting through (F-01). The receiver gets an 1.8 s highlight and a "(1)" title badge only when the tab is hidden: no sound, no vibration, no "arrived" mark. | Both ends want to know it made it across. | Drop the toast and let the card say it: "sending… → ✓ sent" (a tick for 2 s, once the room echoes it). On the receiving device, a short "New from iPhone" toast with **Copy** in it: copying what just arrived in one tap, without finding the card. | Medium | S | None | `index.html:1573` (sentToast), `:2187` (arrived) |
-| F-12 | Room nearly full | At 482 of 500 MB, the meter reads "482 MB of 500 MB", same colour as at 1 MB. When a clip pushes old ones out, nothing says so. | The limit is met with no warning, and losing old clips silently looks like a bug. | Amber at 90% and red at 98%, with a tooltip and an aria-label saying what happens next. When the server trims, toast "2 oldest clips were removed to make room". The `deleted` message already arrives; mark it as a trim. | Medium | S (+S worker) | None | `index.html:3123` (usage), worker `room.ts` trim |
+| F-12 | Room nearly full | *(Done.)* At 482 of 500 MB, the meter reads "482 MB of 500 MB", same colour as at 1 MB. When a clip pushes old ones out, nothing says so. | The limit is met with no warning, and losing old clips silently looks like a bug. | Amber at 90% and red at 98%, with a tooltip and an aria-label saying what happens next. When the server trims, toast "2 oldest clips were removed to make room". The `deleted` message already arrives; mark it as a trim. | Medium | S (+S worker) | None | `index.html:3123` (usage), worker `room.ts` trim |
 | F-13 | Offline and the installed app | The service worker caches nothing, so the installed app opened offline shows the browser's offline page. Slow 3G: 5.0 s to a usable home screen (204 KB uncompressed here; about 63 KB gzipped on GitHub Pages, about 1.6 s). | An installed app that shows a browser error page looks broken. | Network-first for the page: always try the network, and use a cached copy only when the network fails, with a banner "Offline: showing a saved copy of the app". Cache just `index.html` and the icons. | Low | S | Trade-off: offline, the device would run the last copy it fetched, which could be older than a security fix. Online, it always gets the latest, as now. No third parties either way. | `sw.js:21-25` |
 | F-14 | Keyboard | ~~A grid text card's body shows no focus ring.~~ **Withdrawn:** the ring is drawn around the whole card (`.grid .clip.k-text:has(> .body:focus-visible)`). The audit checked only the inner element. Every control has a visible ring, and focus goes into dialogs and back. | | No change needed. | — | — | None | `index.html:424-425` |
 | F-15 | Contrast | AA passes everywhere except the counts in the filter chips ("Everyone 9", 12 px: 4.04:1 dark, 4.07:1 light). | | Use `--muted` instead of `--faint` for the counts. | Low | S | None | `index.html:286` (`.fchip .n`) |
-| F-16 | Installed app, dark | The manifest's `theme_color`/`background_color` are light (#f2f5f9), so on Android the splash screen and title bar are light even in dark mode. The page's `<meta name="theme-color">` has a dark variant, but the manifest wins for the splash. | One white flash on every launch in dark mode. | Pick a neutral `background_color` (#0f1318 looks fine in both), or accept the flash. | Low | S | None | `manifest.webmanifest:9-10` |
+| F-16 | Installed app, dark | *(Done.)* The manifest's `theme_color`/`background_color` are light (#f2f5f9), so on Android the splash screen and title bar are light even in dark mode. The page's `<meta name="theme-color">` has a dark variant, but the manifest wins for the splash. | One white flash on every launch in dark mode. | Pick a neutral `background_color` (#0f1318 looks fine in both), or accept the flash. | Low | S | None | `manifest.webmanifest:9-10` |
 | F-17 | Room code | The alphabet has no look-alikes (no 0 O 1 I L 2 Z 5 S 8 B). It's case-insensitive, ignores spaces and dashes, and shows as 5+5 in monospace; links and codes can be pasted alike. A mistyped character still gives a general error. | Mostly very good. | When a code has a character that's never used (O, 0, I, 1...), say which: "Codes don't use O. Did you mean Q?" | Low | S | None | `index.html:959` (codeFrom) |
 | F-18 | Invite QR on desktop | The QR code is 132 px. It scanned in 2.6 s here; an older phone camera at arm's length may struggle. | | 168–180 px on wide screens. There's room beside the link. | Low | S | None | `index.html:297` |
 
@@ -159,6 +159,74 @@ code never used ────────▶ dropped with the page; nothing was s
 | Trim notice, near-full colours (F-12) | Med | Low | |
 | Text expiry option ("delete after 1 h") per clip | Med | Med | Good for secrets; the server enforces it. |
 | Push notification when a clip arrives and the app is closed | Med | High | Needs a push service: a third party (Apple/Google push) unless it's done carefully. It conflicts with "no third-party requests"; leave it out. |
+
+## Final review (9 December 2026)
+
+This pass started again from the home page. The scripts captured every screen at 375, 768 and 1440 px, in light and dark: 161 shots, in `ux-review/final/`. They covered:
+- first run and returning;
+- an empty room and a full one, in list and grid;
+- a long text opened, a secret revealed, and editing;
+- search and filters;
+- every dialog and the picture viewer;
+- a nearly full room, offline, and a code with no room.
+
+Each shot was also checked automatically for:
+- sideways scrolling;
+- controls off screen;
+- controls on top of each other;
+- clipped text;
+- small touch targets.
+
+**What holds up:**
+- No third-party requests: only the page and the room server were contacted.
+- No page errors.
+- Light and dark match on every screen.
+- Every dialog fits a 375 px phone.
+- The fixes from the first review all show as intended:
+  - Paste first on phones;
+  - the one-line name prompt;
+  - the unknown-code screen;
+  - the red meter at 492 MB, with a tooltip and an `aria-valuetext` saying what happens next;
+  - the dark manifest colours.
+
+**Trade-off in F-16:** an installed app's splash screen is now dark for everyone. People in light mode see a brief dark splash before the light page. That flash is shorter and less glaring than the white one dark-mode users saw before.
+
+### New findings
+
+| # | Severity | What | Where | Fix |
+|---|---|---|---|---|
+| G-01 | **High** | *(Done.)* A code with no room, on a 375 px phone, makes the page scroll **26 px sideways** and pushes the theme button off screen. The wide "No such room" pill doesn't fit beside the name. The same screen also shows **Delete room** and the room's "Anyone with the room code…" note, for a room that doesn't exist. "Reconnecting" is as long, so it probably overflows too. | `17-unknown-code-375-*.png` | Hide the room footer (note and Delete room) when there's no room. At ≤400 px, drop the "Clipboard" word beside the logo while the pill shows anything but Live, or shorten the pill. Add a page test for no sideways scroll in every state. |
+| G-02 | Medium | *(Done.)* While searching on a phone, the heading "Clips 1 of 9" wraps, leaving "9" alone on a second line. | `08-search-375-*.png` | `white-space: nowrap` on the heading, or "1/9" on narrow screens. |
+| G-03 | Medium | *(Done.)* The header doesn't stay at the top, so in a long room you lose sight of Live, Checking or Offline as soon as you scroll. A clip you send while offline says "sending...", but nothing at the top of the screen says why. | `15b-offline-scrolled-*` | Make the header sticky (it's short), or show a slim sticky bar only while not Live. |
+| G-04 | Low | *(Done.)* In the grid, a picture's or PDF's main button loses its label: Copy and Save become icon-only. Text and zip cards keep "Copy" and "Save" in the same spot, so the button looks like a different control from card to card. | `03-room-list-768-light.png`, `04-…-375` | Keep the label and drop a less-used icon into a "⋯" menu, or keep every card's main button icon-only in the grid. |
+| G-05 | Low | *(Done.)* A long text in a grid card is cut through a line: the tops of the next line's letters show under the fade. | `05-room-grid-full-1440-*` | Clamp to whole lines (`-webkit-line-clamp`) instead of a fixed height. |
+| G-06 | Low | *(Done.)* A long link breaks badly: a lone "-" on its own line and "Clipboard_A / PI" at 1440 px; four lines on a phone. | `05-…-1440`, `04-…-375` | In cards, show the host in bold and the path shortened with an ellipsis. The full link stays in the title and in Copy. |
+| G-07 | Low | ~~Withdrawn.~~ List pictures are already capped at 380 px, under half a phone screen; the 3× screenshot made it look taller. In the list on a phone, a tall picture (900×1400) fills about 1.5 screens, so you scroll a long way to reach the next clip. | `14-nearly-full-375-light.png` (old shot) | Cap list pictures at about 70% of the screen's height; View shows the whole picture. |
+| G-08 | Low | *(Done.)* A tablet (768 px, touch) gets the desktop composer: a small Paste and a big Send, greyed out. The reason for Paste first (F-02) applies there too. | `03-room-list-768-*` | Put Paste first on touch screens (`pointer: coarse`), not only at ≤480 px. |
+| G-09 | Low | *(Done.)* On touch, **Forget** (Your rooms), **More about privacy** and the footer links are 15–17 px tall. | audit | Give them the same 44 px hit area as the pin. |
+| G-10 | Nit | *(Done.)* Editing a clip shows its title twice: in the card's heading and in the title box below it. | `07-editing-*` | Hide the heading's title while editing. |
+
+**Status:** G-01 to G-06 and G-08 to G-10 are fixed, each with a page test where it can be checked, and the screens shot again. G-07 is withdrawn.
+
+How some were done:
+- **G-03:** the header now stays at the top, and shows a frosted backdrop across the full width only once the page has scrolled.
+- **G-04:** on a narrow card, a picture's Save and Full size, a link's Open and a PDF's View leave the card's foot. Each is still one tap away: on the picture (the viewer has them), on the link, or on the PDF itself, which now opens when tapped.
+- **G-06:** a link shows its site in bold, then its path on one line, ending in "…".
+
+**Not a bug:** the faded blue Paste in `15b-offline-scrolled-375-light.png` was only caught mid-fade. Its colour has a 0.15 s transition.
+
+**Still open from the first review:**
+- F-06: reopen the last room;
+- F-09: very long text on phones;
+- F-10: shorter privacy dialog;
+- F-11: "Sent" only once the room has it;
+- F-13: offline copy of the app;
+- F-18: bigger QR code.
+
+**Suggested order:**
+1. G-01: a real layout bug, on a screen a mistyped code leads straight to.
+2. G-02 and G-03: small, and seen every day.
+3. G-04 to G-09: one polish pass.
 
 ## Screenshots
 

@@ -2,7 +2,7 @@
 // the page fits the screen, its compact buttons work, and a swipe steps
 // through pictures.
 import { test, expect, type Page } from "@playwright/test";
-import { Device, newRoom, enter, sendText, settled, attach, card, clips, askDialog, remember, expectNothingReadableSent } from "./support/app";
+import { Device, newRoom, enter, sendText, settled, attach, card, clips, askDialog, remember, LIVE_MS, expectNothingReadableSent } from "./support/app";
 import { clipboardText } from "./support/page";
 import { solidPng } from "./support/files";
 
@@ -155,4 +155,66 @@ test("a swipe steps through the pictures on a phone", async () => {
   // A tap on the picture closes it.
   await page.locator("#viewerImg").tap();
   await expect(viewer).toBeHidden();
+});
+
+test("on a phone, every card's main button keeps its label, links show their site, and the header stays in sight", async () => {
+  const { page } = phone;
+  await sendText(laptop, "https://example.com/a/rather/long/path/to/some/page?from=e2e-phone");
+  await attach(laptop, [{ name: "label-check.png", mimeType: "image/png", buffer: solidPng([90, 160, 90], 300, 200) }]);
+  await attach(laptop, [{ name: "phone-report.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% a tiny test file\n%%EOF\n") }]);
+  for (let i = 1; i <= 4; i++) await sendText(laptop, `filler clip ${i}, to make the page scroll on a phone`);
+  await settled(laptop.page);
+  if (!(await page.locator("#clips").evaluate((e) => e.classList.contains("grid")))) await page.locator("#viewBtn").click();
+  await expect(page.locator("#clips")).toHaveClass(/\bgrid\b/);
+  // The main button says what it does on every card: Save and Open fold into a tap on the clip.
+  const pic = page.locator("#clips > article.clip.k-image").first();
+  await expect(pic.getByRole("button", { name: "Copy" })).toHaveText("Copy");
+  await expect(pic.locator(".acts .save")).toBeHidden();
+  const link = card(page, "https://example.com/a/rather/long/path/to/some/page?from=e2e-phone");
+  await expect(link.locator("a.url .h")).toHaveText("example.com");
+  await expect(link.locator("a.url")).toHaveAttribute("href", "https://example.com/a/rather/long/path/to/some/page?from=e2e-phone");
+  await expect(link.getByRole("button", { name: "Copy" })).toHaveText("Copy");
+  await expect(link.locator(".acts .open")).toBeHidden();
+  const pdf = card(page, "phone-report.pdf");
+  await expect(pdf.locator(".acts .dl")).toHaveText("Save");
+  await expect(pdf.locator(".acts .view")).toBeHidden();
+  await expect(pdf.getByRole("button", { name: "View phone-report.pdf" })).toBeVisible();
+  expect(await sticksOut(page)).toEqual({ sideways: 0, out: [] });
+  // Scrolled to the bottom, the status is still in sight.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator("#status")).toBeInViewport();
+  await expect(page.locator("#statusText")).toHaveText("Live");
+  // Searching: the count stays on one line.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole("button", { name: "Search the clips" }).first().tap();
+  await page.locator("#searchInput").fill("phone-report");
+  await expect(page.locator("#clipCount")).toHaveText(/^1\/\d+$/);
+  expect((await page.locator("#listHead h2").boundingBox())!.height).toBeLessThan(26);
+  await page.locator("#searchInput").fill("");
+  // Editing: the card's heading says so, instead of the title again.
+  const filler = card(page, "filler clip 1, to make the page scroll on a phone");
+  await filler.getByRole("button", { name: "Edit" }).tap();
+  await expect(filler.locator(".meta .mname")).toBeHidden();
+  expect(await filler.locator(".meta .mtop").evaluate((e) => getComputedStyle(e, "::before").content)).toBe('"Editing"');
+  await filler.getByRole("button", { name: "Cancel" }).tap();
+});
+
+test("on a phone, a code with no room fits the screen, with no Delete room", async ({ browser }) => {
+  const d = await Device.open(browser, { name: "Typo Phone", contextOptions: PHONE });
+  await d.page.goto("/#room=KQF39EHMWX");
+  await expect(d.page.locator("#statusText")).toHaveText("No such room", { timeout: LIVE_MS }); // (its lookup may wait at the gate)
+  await expect(d.page.getByRole("button", { name: "Delete room" })).toBeHidden();
+  await expect(d.page.getByRole("button", { name: /^Theme/ })).toBeInViewport();
+  expect(await sticksOut(d.page)).toEqual({ sideways: 0, out: [] });
+  await d.close();
+});
+
+test("on a tablet, Paste is the main button too while the box is empty", async ({ browser }) => {
+  const d = await Device.open(browser, { name: "Kitchen Tablet", contextOptions: { viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true } });
+  await enter(d, code);
+  await expect(d.page.locator("#pasteBtn")).toHaveClass(/\bbtn\b/);
+  await expect(d.page.getByRole("button", { name: "Send", exact: true })).toBeHidden();
+  await d.page.getByLabel("Text to send").fill("typed on the tablet");
+  await expect(d.page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await d.close();
 });

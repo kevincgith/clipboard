@@ -176,6 +176,10 @@ export class Device {
   silenceConnections() {
     for (const l of this.links) l.dead = true;
   }
+  /** A message to the page as if from the room (to show what the room would say, without filling 500 MB). */
+  fromRoom(msg: object) {
+    for (const l of this.links) l.page.send(JSON.stringify(msg));
+  }
   /** New connections wait (the server is unreachable) until `letConnect`. */
   holdConnections() {
     this.held ??= [];
@@ -249,7 +253,7 @@ export async function newRoom(d: Device): Promise<string> {
 /** `d` opens the room `code` by its link. */
 export async function enter(d: Device, code: string) {
   await d.page.goto(`/#room=${code}`);
-  await expect(d.page.locator("#room")).toBeVisible();
+  await expect(d.page.locator("#room")).toBeVisible({ timeout: LIVE_MS }); // (its lookup may wait at the gate)
   await live(d.page);
 }
 

@@ -20,6 +20,7 @@ export type Msg = {
   clip?: Clip;
   body?: Uint8Array;
   ids?: number[];
+  full?: boolean;
   message?: string;
   nonce?: string;
   you?: string;

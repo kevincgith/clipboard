@@ -123,7 +123,9 @@ describe("how much a room keeps", () => {
     const second = await putRow(id, 200 * 1024 * 1024, false);
     const third = await putRow(id, MAX_ROOM_BYTES - 400 * 1024 * 1024 - 2000, false);
     a.clip(pattern(3000), { inline: false });
-    expect((await a.next("deleted")).ids).toEqual([first]);
+    const trimmed = await a.next("deleted");
+    expect(trimmed.ids).toEqual([first]);
+    expect(trimmed.full).toBe(true); // (pages say the room was full)
     const clip = (await a.next("clip")).clip!;
     const kept = (await (await connect(id)).synced()).map((m) => m.clip!.id);
     expect(kept).toEqual([second, third, clip.id]);

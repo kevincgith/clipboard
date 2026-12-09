@@ -321,3 +321,33 @@ test("New room has its key made already: a spare room is made ready while the ho
   await d.page.getByRole("button", { name: "Leave the room" }).click();
   await expect.poll(() => d.page.evaluate(() => (window as unknown as { kdf: number[] }).kdf.length)).toBe(2);
 });
+
+test("a nearly full room turns its meter amber, then red, and says when clips were let go to make room", async ({ browser }) => {
+  const d = await device(browser, "Full Room Laptop");
+  await enter(d, code);
+  const usage = d.page.locator("#usage");
+  const MB = 1024 * 1024;
+  d.fromRoom({ t: "usage", bytes: 455 * MB });
+  await expect(usage).toHaveClass(/\bnear\b/);
+  await expect(usage).toHaveAttribute("title", /nearly full: the next clips will push out its oldest ones/);
+  await expect(usage).toHaveAttribute("aria-valuetext", /nearly full/);
+  d.fromRoom({ t: "usage", bytes: 495 * MB });
+  await expect(usage).toHaveClass(/\bfull\b/);
+  await expect(usage).not.toHaveClass(/\bnear\b/);
+  // The room lets its two oldest clips go to make room: said.
+  await sendText(d, "an old clip, let go to make room");
+  await sendText(d, "another old clip, let go to make room");
+  // (Their ids, from the clips the room sent this device.)
+  const ids = d.frames
+    .filter((f) => f.dir === "down" && typeof f.data !== "string")
+    .map((f) => JSON.parse((f.data as Buffer).toString("utf8", 4, 4 + (f.data as Buffer).readUInt32BE(0))))
+    .filter((m) => m.t === "clip")
+    .map((m) => m.clip.id as number);
+  const before = await clips(d.page).count();
+  d.fromRoom({ t: "deleted", ids: ids.slice(0, 2), full: true });
+  await expect(clips(d.page)).toHaveCount(before - 2);
+  await expect(toast(d.page)).toHaveText("The room was full: its 2 oldest clips were removed to make room.");
+  d.fromRoom({ t: "usage", bytes: 10 * MB });
+  await expect(usage).not.toHaveClass(/\b(near|full)\b/);
+  await d.close();
+});

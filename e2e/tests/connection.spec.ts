@@ -122,6 +122,9 @@ test("a code that opens no room says so (most likely a typo), and Try another co
   await expect(d.page.locator("#composer")).toBeHidden();
   await expect(d.page.getByRole("button", { name: "Invite" })).toBeHidden();
   await expect(d.page.getByRole("button", { name: "Clear all" })).toBeHidden();
+  // Nothing to delete, and a room's rules don't apply: no room footer.
+  await expect(d.page.getByRole("button", { name: "Delete room" })).toBeHidden();
+  await expect(d.page.locator("#roomNote")).toBeHidden();
   await empty.getByRole("button", { name: "Try another code" }).click();
   await expect(d.page.getByRole("button", { name: "New room" })).toBeVisible();
   await expect(d.page.getByRole("textbox", { name: "Room code or link" })).toHaveValue(`${code.slice(0, 5)} ${code.slice(5)}`);

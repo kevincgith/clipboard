@@ -143,7 +143,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
   body { margin: 0; color: var(--text); min-height: 100vh;
     background: radial-gradient(1100px 380px at 50% -160px, color-mix(in srgb, var(--accent) 9%, transparent), transparent) no-repeat, var(--bg); font: var(--fs-md)/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
-  main { max-width: 680px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); }
+  main { max-width: 680px; margin: 0 auto; padding: 0 16px max(40px, env(safe-area-inset-bottom)); }
   .card { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 18px; margin-bottom: 12px; }
   .muted { color: var(--muted); }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -198,6 +198,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
   /* ---------- top bar ---------- */
   .top { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 12px; }
+  /* It stays at the top as the clips scroll, so Live, Checking or Offline is
+     always in sight: across the page's width, over a blur of what's under it. */
+  .top { position: sticky; top: 0; z-index: 30; margin-inline: -16px; padding: max(10px, env(safe-area-inset-top)) 16px 6px; margin-bottom: 8px; }
+  /* Its backdrop only once the page has scrolled (at the top, it's the page's
+     own), from one side of the window to the other. */
+  html.scrolled .top { --topbg: color-mix(in srgb, var(--bg) 84%, transparent); background: var(--topbg); box-shadow: 0 0 0 100vmax var(--topbg); clip-path: inset(0 -100vmax);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  html { scroll-padding-top: 64px; } /* (what's scrolled to isn't left under it) */
   .brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: inherit; font-weight: 700; font-size: var(--fs-lg); letter-spacing: -.01em; }
   .brand img { width: 30px; height: 30px; }
   .top .back { margin-left: -8px; color: var(--text); }
@@ -258,6 +266,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .usage .ufill { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--accent); transition: width .3s; }
   .usage.near { color: var(--wait); }
   .usage.near .ufill { background: var(--wait); }
+  .usage.full { color: var(--warn); }
+  .usage.full .ufill { background: var(--warn); }
   .usage:not([hidden]) + .sealed { margin-left: 0; }
   /* A picture's size, on its corner in the grid (the list has it underneath). */
   .clip .psize { display: none; }
@@ -316,6 +326,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   @supports not (-webkit-text-security: disc) { .composer textarea.secret { color: transparent; caret-color: var(--text); } }
   /* The narrowest phones: the top bar's buttons closer together, and the
      name beside the icon smaller, so the theme switch stays on screen. */
+  /* On a phone, a longer status (No such room, Reconnecting...) takes the
+     word's place beside the logo, so the header never runs off the side. */
+  @media (max-width: 400px) { .top:has(.pill:not([hidden]):not(.on)) .bword { display: none; } }
   @media (max-width: 360px) { .top { gap: 4px; } .brand { gap: 7px; font-size: var(--fs-md); } .brand img { width: 26px; height: 26px; } .top .pill { padding: 0 9px; } }
   @media (max-width: 360px) { .composer .bar .icon { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
   /* A phone: Secret is its icon alone (lit while it's on), so Send fits. */
@@ -336,7 +349,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .tip { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--faint); }
 
   .listhead { display: flex; align-items: center; gap: 14px; font-size: var(--fs-sm); margin: 22px 2px 10px; min-height: 28px; }
-  .listhead h2 { margin: 0; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .listhead h2 { margin: 0; white-space: nowrap; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .listhead .count { color: var(--faint); font-weight: 600; margin-left: 4px; }
   /* A phone: Clear all is its icon alone, so the header stays on one line. */
   @media (max-width: 440px) { #clearBtn { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
@@ -372,6 +385,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip img.pic { display: block; max-width: 100%; max-height: 380px; width: auto; height: auto; border-radius: var(--r-md); background: repeating-conic-gradient(var(--bg) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px; }
   .clip .foot { margin-top: 8px; font-size: var(--fs-xs); color: var(--faint); }
   .clip .file { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--bg); border-radius: var(--r-md); }
+  .clip .file.tap { cursor: pointer; }
+  .clip .txt a.url { display: block; max-width: 100%; }
+  .clip .txt a.url :is(.h, .p) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clip .txt a.url .h { font-weight: 600; }
   .clip .file svg.i { width: 26px; height: 26px; color: var(--accent); stroke-width: 1.6; }
   .clip .file b { display: block; font-weight: 600; word-break: break-word; overflow-wrap: anywhere; }
   .clip .file span { font-size: var(--fs-xs); color: var(--muted); }
@@ -400,8 +417,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   /* A phone's card is narrower than that, but Copy's label still fits beside
      two other buttons (not three, and not while it says "Copied"). */
   @container (min-width: 140px) and (max-width: 190px) {
-    .grid .clip .acts:not(:has(> :nth-child(4))) :is(.cp:not(.done), .dl:not(:disabled)) { padding: 0 8px; gap: 5px; font-size: var(--fs-sm); }
+    .grid .clip .acts :is(.cp:not(.done), .dl:not(:disabled)) { padding: 0 8px; gap: 5px; font-size: var(--fs-sm); }
   }
+  /* So every card's main button has its label: on a narrow card, a picture's
+     Save and Full size, a link's Open and a PDF's View go from its foot.
+     Each is a tap away still: on the picture (the viewer has Save and Full
+     size), on the link, on the PDF. */
+  @container (max-width: 190px) { .grid .clip .acts :is(.save, .full, .open, .view) { display: none; } }
   /* Up to four buttons along a card's foot: a little narrower, so they fit
      on a phone; "edited" only in the list (and on an opened card). */
   .grid .clip .acts { gap: 0; }
@@ -422,7 +444,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   /* Reached with Tab: the ring goes round the card (the text's fade would hide its own). */
   .grid .clip.k-text > .body:focus-visible { outline: none; }
   .grid .clip.k-text:has(> .body:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .grid .clip.k-text:not(.open) .body { mask-image: linear-gradient(#000 70%, transparent); -webkit-mask-image: linear-gradient(#000 70%, transparent); }
+  .grid .clip.k-text:not(.open) .body { mask-image: linear-gradient(#000 55%, transparent 86%); -webkit-mask-image: linear-gradient(#000 55%, transparent 86%); } /* (gone before the bottom, where a line may be cut through) */
   /* The whole picture, fitted into the card's box (no cropping), on a soft
      backdrop where its shape leaves room. */
   .grid .clip .picbtn { width: 100%; height: 100%; background: var(--bg); }
@@ -536,14 +558,17 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   @media (hover: hover) { .clip .meta .pinmark.off:hover { color: var(--accent); } } /* (only with a mouse: a tap leaves "hover" on what it touched, and an unpinned pin would stay lit) */
   /* While a card is being edited, its editor's "Pin to top" is where to pin. */
   .clips .clip.editing .meta .pinmark { display: none; }
+  /* The title is in the box below: the card's heading says Editing instead. */
+  .clips .clip.editing .meta .mname { display: none; }
+  .clips .clip.editing .meta .mtop::before { content: "Editing"; flex: 1; font-weight: 600; color: var(--muted); }
   /* A secret: dots until Reveal. */
   .clip .body.secret:not(.revealed) > :not(.mask):not(.reveal), .clip .body.secret.revealed > .mask { display: none; }
   .clip .txt.mask { font: 600 var(--fs-md)/1.4 var(--mono); letter-spacing: .2em; color: var(--muted); }
   .clip .reveal { margin-top: 6px; font-size: var(--fs-sm); }
   /* A finger: small controls get a 44 px target around them, unseen. */
   @media (pointer: coarse) {
-    .clip .meta .pinmark, .clip .reveal, .clip .more, .nameprompt .link { position: relative; }
-    .clip .meta .pinmark::before, .clip .reveal::before, .clip .more::before, .nameprompt .link::before { content: ""; position: absolute; inset: 50% auto auto 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
+    .clip .meta .pinmark, .clip .reveal, .clip .more, .nameprompt .link, .recent .link, #noteSecurity, footer.credit a, dialog .link, dialog :is(p, li) a { position: relative; }
+    .clip .meta .pinmark::before, .clip .reveal::before, .clip .more::before, .nameprompt .link::before, .recent .link::before, #noteSecurity::before, footer.credit a::before, dialog .link::before, dialog :is(p, li) a::before { content: ""; position: absolute; inset: 50% auto auto 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
   }
   .clip .editor .flags { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-sm); }
   .clip .editor .check { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding-right: 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -598,6 +623,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
   @media (max-width: 520px) {
     main { padding-left: 12px; padding-right: 12px; }
+    .top { margin-inline: -12px; padding-inline: 12px; } /* (the header across the whole width, as the page is padded) */
     .card { padding: 16px; }
     .hero { padding: 22px 18px 18px; }
     .hero h1 { font-size: 1.4rem; }
@@ -612,7 +638,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 <main>
   <header class="top">
     <button class="icon back" id="backBtn" type="button" aria-label="Leave the room" title="Leave the room" hidden></button>
-    <a class="brand" href="./" id="brand"><img src="icon.svg" alt="">Clipboard</a>
+    <a class="brand" href="./" id="brand"><img src="icon.svg" alt=""><span class="bword">Clipboard</span></a>
     <span class="grow"></span>
     <span class="pill" id="status" hidden aria-live="polite"><span class="dot"></span><span id="statusText"></span></span>
     <button class="icon" id="helpBtn" type="button" aria-label="How it works" title="How it works"></button>
@@ -655,7 +681,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         <div class="who">
           <input type="text" class="chipinput" id="deviceNameInput" hidden maxlength="30" autocomplete="off" spellcheck="false" aria-label="This device's name (everyone in the room sees it)">
           <div class="devices" id="devices"></div>
-          <span class="usage" id="usage" hidden><span class="ubar" aria-hidden="true"><span class="ufill" id="usageFill"></span></span><span id="usageText"></span><span class="of" id="usageOf"></span></span>
+          <span class="usage" id="usage" role="meter" aria-label="Room storage" aria-valuemin="0" hidden><span class="ubar" aria-hidden="true"><span class="ufill" id="usageFill"></span></span><span id="usageText"></span><span class="of" id="usageOf"></span></span>
           <button class="sealed" id="sealed" type="button" title="How your clips are kept private"></button>
         </div>
         <button class="ghost small" id="inviteBtn" type="button"></button>
@@ -717,7 +743,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     <p class="nomatch" id="noMatch" hidden></p>
     <div class="empty" id="empty" hidden></div>
 
-    <footer class="note">
+    <footer class="note" id="roomNote">
       <!-- The short of it; the rest is in the privacy dialog. -->
       <p>Anyone with the room code can see and delete what's here. A room goes after 30 days inactive, and its files over 5 MB once it's been inactive for 7 days. <button class="link" id="noteSecurity" type="button">More about privacy</button></p>
       <p><button class="danger small" id="deleteRoom" type="button" title="Delete every clip, for everyone, and take the room off this device's list">Delete room</button></p>
@@ -1468,9 +1494,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         if (fresh && !isMine(r, c)) arrived(c);
         break;
       }
-      case "deleted":
-        for (const id of msg.ids || []) { forgetUrl(r.clips.get(id)); r.clips.delete(id); }
+      case "deleted": {
+        let n = 0;
+        for (const id of msg.ids || []) if (r.clips.has(id)) { n++; forgetUrl(r.clips.get(id)); r.clips.delete(id); }
+        // Let go to make room for a new clip: said, or it looks like a bug.
+        if (msg.full === true && n && room === r) toast(n === 1 ? "The room was full: its oldest clip was removed to make room." : `The room was full: its ${n} oldest clips were removed to make room.`);
         break;
+      }
       case "cleared":
         for (const c of r.clips.values()) forgetUrl(c);
         r.clips.clear();
@@ -1936,18 +1966,23 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // The text box grows with what's in it (up to its max-height).
   // On a phone, while the box is empty, Paste (one tap: what's on the
   // clipboard goes) is the big button where Send is; typing brings Send back.
-  const phoneWide = matchMedia("(max-width: 480px)");
+  const phoneWide = matchMedia("(max-width: 480px)"), touchFirst = matchMedia("(pointer: coarse)");
   function sizeText() {
     textEl.style.height = "auto";
     textEl.style.height = textEl.scrollHeight + 2 + "px";
     const empty = !textEl.value.trim(), paste = $("pasteBtn");
     $("sendBtn").disabled = empty;
-    const pasteFirst = empty && phoneWide.matches && !paste.hidden;
+    const pasteFirst = empty && (phoneWide.matches || touchFirst.matches) && !paste.hidden; // (a phone, or a tablet)
     paste.classList.toggle("btn", pasteFirst);
     paste.classList.toggle("icon", !pasteFirst);
     $("sendBtn").hidden = pasteFirst;
   }
   phoneWide.addEventListener("change", sizeText);
+  // (The header's backdrop shows once the page has scrolled: see .top.)
+  const scrolled = () => document.documentElement.classList.toggle("scrolled", scrollY > 2);
+  addEventListener("scroll", scrolled, { passive: true });
+  scrolled();
+  touchFirst.addEventListener("change", sizeText);
   textEl.addEventListener("input", sizeText);
   $("sendBtn").onclick = async () => {
     const text = textEl.value, title = titleEl.value;
@@ -2596,13 +2631,29 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       info.append(note);
       box.append(icon("file"), info);
       body.append(box);
+      if (isPdf(c) && !c.expired) {
+        // (A tap on the PDF opens it, as View does: on a narrow card, View isn't shown.)
+        box.classList.add("tap");
+        box.setAttribute("role", "button");
+        box.tabIndex = 0;
+        box.title = "View the PDF, in a new tab";
+        box.setAttribute("aria-label", `View ${c.name}`);
+        box.onclick = () => viewPdf(c, box);
+        box.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); box.click(); } };
+      }
     } else {
       const url = httpUrl(c.text);
       const code = !url && looksLikeCode(c.text);
       const txt = el(code ? "pre" : "div", "txt");
       if (url) {
-        const a = el("a", "", c.text.trim());
-        a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        // The site in bold, then the rest on one line, cut short with "…"
+        // (the whole link is its title, and what Copy copies).
+        const full = c.text.trim(), at = full.indexOf("//") + 2, end = full.slice(at).search(/[/?#]/);
+        const host = end < 0 ? full.slice(at) : full.slice(at, at + end), rest = end < 0 ? "" : full.slice(at + end);
+        const a = el("a", "url");
+        a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = full;
+        a.append(el("span", "sr", full.slice(0, at)), el("b", "h", host));
+        if (rest && rest !== "/") a.append(el("span", "p", rest));
         txt.append(a);
       } else txt.textContent = c.text;
       body.append(txt);
@@ -2671,7 +2722,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       save.append(icon("download"));
       acts.append(save);
     } else if (c.kind === "text" && !c.secret && httpUrl(c.text)) {
-      const open = el("a", "icon");
+      const open = el("a", "icon open");
       open.href = httpUrl(c.text); open.target = "_blank"; open.rel = "noopener noreferrer";
       open.title = "Open the link";
       open.setAttribute("aria-label", "Open the link");
@@ -3252,8 +3303,15 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     $("usageText").textContent = fmtBytes(held);
     $("usageOf").textContent = ` of ${fmtBytes(ROOM_BYTES)}`;
     $("usageFill").style.width = `${Math.min(100, (100 * held) / ROOM_BYTES)}%`;
-    usage.classList.toggle("near", held > ROOM_BYTES * .8);
-    usage.title = `This room holds ${fmtBytes(held)} of its ${fmtBytes(ROOM_BYTES)}. Past that, its oldest clips go.`;
+    // Amber from 90% full, red from 98%: past the limit, the oldest clips go.
+    const level = held >= ROOM_BYTES * .98 ? "full" : held >= ROOM_BYTES * .9 ? "near" : "";
+    usage.classList.toggle("near", level === "near");
+    usage.classList.toggle("full", level === "full");
+    usage.title = `This room holds ${fmtBytes(held)} of its ${fmtBytes(ROOM_BYTES)}. ` +
+      (level ? "It's nearly full: the next clips will push out its oldest ones. Delete what you don't need to keep them." : "Past that, its oldest clips go.");
+    usage.setAttribute("aria-valuemax", ROOM_BYTES);
+    usage.setAttribute("aria-valuenow", Math.min(held, ROOM_BYTES));
+    usage.setAttribute("aria-valuetext", usage.title);
     // Shown by itself only in a room with nothing in it and nobody else: one
     // that's in use keeps its space for the clips.
     const inviteOpen = !gone && (r.inviteOpen ?? (r.status === "live" && !others.length && !r.clips.size));
@@ -3282,6 +3340,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
     // composer
     $("composer").hidden = gone;
+    $("roomNote").hidden = gone; // (no room: nothing to delete, and its rules don't apply)
 
     // the clips, in the chosen order (newest first unless chosen otherwise),
     // ones still sending at the newest end; with a sender chosen, only theirs
@@ -3333,7 +3392,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       prev = e;
     }
     $("listHead").hidden = gone || (!want.length && r.status !== "live");
-    $("clipCount").textContent = !shown.length ? "" : filtering ? `${showing} of ${shown.length}` : String(shown.length);
+    $("clipCount").textContent = !shown.length ? "" : filtering ? (phoneWide.matches ? `${showing}/${shown.length}` : `${showing} of ${shown.length}`) : String(shown.length);
     $("noMatch").hidden = !filtering || showing > 0 || !shown.length;
     $("noMatch").textContent = q ? `Nothing here matches “${r.query.trim()}”.` : "No clips like that here.";
     const searching = !gone && (r.searchOpen || !!q) && shown.length > 0;

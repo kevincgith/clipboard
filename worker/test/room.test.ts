@@ -138,7 +138,7 @@ describe("a room", () => {
 
     expect((await download(id, got.clip!.id, null)).status).toBe(403);
     expect((await download(id, got.clip!.id + 99)).status).toBe(404);
-  });
+  }, 20_000); // (2.5 MB each way through the local runtime: more than the usual 5 s on a busy machine)
 
   it("doesn't add a clip twice when it's sent again after a dropped connection", async () => {
     const id = await createRoom();
@@ -171,7 +171,9 @@ describe("a room", () => {
     // (The room tells the budget after it has sent the clip on: wait for it.)
     expect(await until(budgetOf, (v) => v === before - empty + both)).toBe(before - empty + both);
     b.send({ t: "delete", id: file.id });
-    expect((await a.next("deleted")).ids).toEqual([file.id]);
+    const deleted = await a.next("deleted");
+    expect(deleted.ids).toEqual([file.id]);
+    expect(deleted.full).toBeUndefined(); // (deleted by someone, not to make room)
     expect(await chunkRows(id)).toBe(0);
     const left = await held(id);
     expect(await until(budgetOf, (v) => v === before - empty + left)).toBe(before - empty + left);

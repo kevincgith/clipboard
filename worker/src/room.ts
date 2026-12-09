@@ -303,7 +303,7 @@ export class Room extends DurableObject<Env> {
       for (let seq = 0, at = 0; at < size; seq++, at += CHUNK_BYTES)
         this.sql.exec("INSERT INTO chunks (clip, seq, data) VALUES (?, ?, ?)", row.id, seq, op.body.slice(at, at + CHUNK_BYTES).buffer);
     const dropped = this.trim(row.id);
-    if (dropped.length) this.broadcast({ t: "deleted", ids: dropped });
+    if (dropped.length) this.broadcast({ t: "deleted", ids: dropped, full: true }); // (to make room: pages say so)
     this.broadcastRaw(clipFrame(row));
     await this.report();
     await this.touch();
@@ -369,7 +369,7 @@ export class Room extends DurableObject<Env> {
       .toArray()[0];
     if (!updated) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it.", ...of }); // while this waited
     const dropped = this.trim(op.id);
-    if (dropped.length) this.broadcast({ t: "deleted", ids: dropped });
+    if (dropped.length) this.broadcast({ t: "deleted", ids: dropped, full: true }); // (to make room: pages say so)
     this.broadcastRaw(clipFrame(updated));
     await this.report();
     await this.touch();
