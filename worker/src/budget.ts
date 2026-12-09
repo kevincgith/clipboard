@@ -45,6 +45,12 @@ export interface Ask {
 export type Answer = true | "full" | "quota";
 
 export class Budget extends DurableObject<Env> {
+  // All rooms' totals added up, read once and then kept up to date by
+  // store() (the only thing that changes them); and the last day whose
+  // earlier address rows were let go.
+  private sum: number | null = null;
+  private swept = -1;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, bytes INTEGER NOT NULL)");
@@ -61,9 +67,7 @@ export class Budget extends DurableObject<Env> {
       const sent = this.ctx.storage.sql.exec<{ bytes: number }>("SELECT bytes FROM addresses WHERE key = ?", key).toArray()[0]?.bytes ?? 0;
       if (sent + ask.adds > MAX_BYTES_PER_ADDRESS) return "quota";
     }
-    const { others } = this.ctx.storage.sql
-      .exec<{ others: number }>("SELECT COALESCE(SUM(bytes), 0) AS others FROM rooms WHERE code != ?", code)
-      .one();
+    const others = this.all() - this.bytesOf(code);
     const limit = Date.now() - ask.created >= NEW_ROOM_MS ? MAX_TOTAL_BYTES : MAX_TOTAL_BYTES - HELD_BACK_BYTES;
     if (others + ask.total > limit) return "full";
     // (From the hash on, nothing waits: no other ask can come between the
@@ -95,20 +99,36 @@ export class Budget extends DurableObject<Env> {
     this.store(code, total);
   }
 
+  // (Unchanged, nothing is written: a room's report usually says what its
+  // reservation just stored.)
   private store(code: string, total: number) {
-    if (total > 0) this.ctx.storage.sql.exec("INSERT INTO rooms (code, bytes) VALUES (?, ?) ON CONFLICT (code) DO UPDATE SET bytes = excluded.bytes", code, total);
+    const was = this.bytesOf(code), now = total > 0 ? total : 0;
+    if (now === was) return;
+    if (now > 0) this.ctx.storage.sql.exec("INSERT INTO rooms (code, bytes) VALUES (?, ?) ON CONFLICT (code) DO UPDATE SET bytes = excluded.bytes", code, now);
     else this.ctx.storage.sql.exec("DELETE FROM rooms WHERE code = ?", code);
+    if (this.sum !== null) this.sum += now - was;
+  }
+
+  private bytesOf(code: string): number {
+    return this.ctx.storage.sql.exec<{ bytes: number }>("SELECT bytes FROM rooms WHERE code = ?", code).toArray()[0]?.bytes ?? 0;
+  }
+
+  private all(): number {
+    return (this.sum ??= this.ctx.storage.sql.exec<{ n: number }>("SELECT COALESCE(SUM(bytes), 0) AS n FROM rooms").one().n);
   }
 
   async total(): Promise<number> {
-    return this.ctx.storage.sql.exec<{ n: number }>("SELECT COALESCE(SUM(bytes), 0) AS n FROM rooms").one().n;
+    return this.all();
   }
 
   // Today's key for an address (and earlier days' rows let go): a hash of
   // the day and the address, so the address itself is never kept.
   private async today(address: string): Promise<string> {
     const d = day();
-    this.ctx.storage.sql.exec("DELETE FROM addresses WHERE day < ?", d);
+    if (d !== this.swept) {
+      this.ctx.storage.sql.exec("DELETE FROM addresses WHERE day < ?", d);
+      this.swept = d;
+    }
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${d}|${address}`));
     return [...new Uint8Array(hash, 0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }

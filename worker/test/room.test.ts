@@ -324,7 +324,10 @@ describe("a room", () => {
     expect(((await res.json()) as { error: string }).error).toMatch(/today/);
     expect((await make("198.51.100.10")).status).toBe(201);
     // Yesterday's count doesn't stay.
-    await runInDurableObject(budget, (_, state) => state.storage.sql.exec("UPDATE addresses SET day = day - 1"));
+    await runInDurableObject(budget, (b, state) => {
+      state.storage.sql.exec("UPDATE addresses SET day = day - 1");
+      (b as unknown as { swept: number }).swept = -1; // (as if the day had turned)
+    });
     expect((await make(ip)).status).toBe(201);
   });
 

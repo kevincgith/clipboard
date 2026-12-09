@@ -16,7 +16,7 @@
 // page derives from the room code, and never sees the code or the key.
 
 import { DurableObject } from "cloudflare:workers";
-import { CHUNK_BYTES, joinFrame, parseClipFrame, parseEditFrame, parseOp, Refusal, type Clip, type ClipOp, type EditOp, type Op } from "./model";
+import { CHUNK_BYTES, joinFrame, parseBinary, parseOp, Refusal, type Clip, type ClipOp, type EditOp, type Op } from "./model";
 import type { Env } from "./index";
 import type { Answer } from "./budget";
 
@@ -110,7 +110,7 @@ const SCHEMA = [
 ];
 const LAYOUT = 3;
 
-function toClip(r: Row): Clip {
+function toClip(r: Omit<Row, "data">): Clip {
   return { id: r.id, meta: r.meta, inline: !!r.inline, size: r.size, by: r.by, from: r.src, at: r.at, ...(r.nonce && { nonce: r.nonce }) };
 }
 
@@ -192,19 +192,22 @@ export class Room extends DurableObject<Env> {
     server.serializeAttachment(conn);
     // The room, then each clip oldest first (one message each, so no message
     // gets too big), then "synced": the page now has all of it.
-    this.send(server, { t: "room", you: conn.id, title: meta.title ?? "", peers: this.peers(), ttl: CLIP_TTL_MS, big: BIG_CLIP_BYTES, roomTtl: ROOM_TTL_MS, bytes: this.clipBytes(), maxBytes: MAX_ROOM_BYTES });
+    // (How full it is, and whether any clip is big, in one pass.)
+    const { bytes, big } = this.sql
+      .exec<{ bytes: number; big: number }>(`SELECT COALESCE(SUM(${CLIP_BYTES_SQL}), 0) AS bytes, COALESCE(MAX(size), 0) > ? AS big FROM clips`, BIG_CLIP_BYTES)
+      .one();
+    const peers = this.peers();
+    this.send(server, { t: "room", you: conn.id, title: meta.title ?? "", peers, ttl: CLIP_TTL_MS, big: BIG_CLIP_BYTES, roomTtl: ROOM_TTL_MS, bytes, maxBytes: MAX_ROOM_BYTES });
     for (const r of this.sql.exec<Row>("SELECT * FROM clips ORDER BY id")) this.sendRaw(server, clipFrame(r));
     this.send(server, { t: "synced" });
-    this.broadcastPeers();
-    meta.used = Date.now();
-    await this.ctx.storage.put("meta", meta);
-    await this.ctx.storage.setAlarm(this.nextCheck());
+    this.broadcast({ t: "peers", peers });
+    await this.touch(!!big);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   // A file, read out of its rows one at a time as the download goes.
   private download(id: number): Response {
-    const row = this.sql.exec<Row>("SELECT * FROM clips WHERE id = ? AND inline = 0 AND size > 0", id).toArray()[0];
+    const row = this.sql.exec<{ id: number; size: number }>("SELECT id, size FROM clips WHERE id = ? AND inline = 0 AND size > 0", id).toArray()[0];
     if (!row) return new Response("no such file", { status: 404 });
     let seq = 0;
     const body = new ReadableStream<Uint8Array>({
@@ -232,16 +235,16 @@ export class Room extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, frame: string | ArrayBuffer) {
     if (!this.meta) return ws.close(1011, "no such room");
     if (frame === PING) return ws.send(PONG);
-    if (!this.admit(ws, frame)) return;
+    const conn = this.admit(ws, frame);
+    if (!conn) return;
     let op: Op | ClipOp | EditOp | null;
     try {
-      op = typeof frame === "string" ? parseOp(frame) : (parseClipFrame(frame) ?? parseEditFrame(frame));
+      op = typeof frame === "string" ? parseOp(frame) : parseBinary(frame);
     } catch (e) {
       if (!(e instanceof Refusal)) throw e;
       return this.send(ws, { t: "error", message: e.message, ...about(frame), ...(e.nonce && { nonce: e.nonce }) });
     }
     if (!op) return this.send(ws, { t: "error", message: "That message wasn't understood. Reload the page.", ...about(frame) });
-    const conn = ws.deserializeAttachment() as Conn;
     switch (op.t) {
       case "clip":
         return this.add(ws, conn, op);
@@ -253,9 +256,10 @@ export class Room extends DurableObject<Env> {
         return this.report();
       }
       case "clear":
-        this.remove("1");
+        this.sql.exec("DELETE FROM clips");
+        this.sql.exec("DELETE FROM chunks");
         this.broadcast({ t: "cleared" });
-        await this.report();
+        await this.report(0);
         return this.touch();
       case "name":
         conn.name = op.name;
@@ -271,10 +275,7 @@ export class Room extends DurableObject<Env> {
 
   private async add(ws: WebSocket, conn: Conn, op: ClipOp) {
     // Sent again after a dropped connection: it's already here.
-    if (op.nonce) {
-      const had = this.sql.exec<Row>("SELECT * FROM clips WHERE nonce = ?", op.nonce).toArray()[0];
-      if (had) return this.sendRaw(ws, clipFrame(had));
-    }
+    if (this.resent(ws, op.nonce)) return;
     const size = op.body.byteLength;
     // Room in Clipboard as a whole first (counted before this room makes
     // space by letting old clips go, so it errs on the safe side).
@@ -282,13 +283,11 @@ export class Room extends DurableObject<Env> {
     const room = await this.reserve(this.totalBytes() + adds, adds, conn);
     if (room !== true) return this.send(ws, { t: "error", message: room, for: "clip", nonce: op.nonce });
     // (Sent twice at once, from two sockets: the other one got here first.)
-    if (op.nonce) {
-      const had = this.sql.exec<Row>("SELECT * FROM clips WHERE nonce = ?", op.nonce).toArray()[0];
-      if (had) return this.sendRaw(ws, clipFrame(had));
-    }
+    if (this.resent(ws, op.nonce)) return;
+    // (Its body isn't read back: it's in hand.)
     const row = this.sql
-      .exec<Row>(
-        "INSERT INTO clips (meta, inline, data, size, by, src, at, nonce) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+      .exec<Omit<Row, "data">>(
+        "INSERT INTO clips (meta, inline, data, size, by, src, at, nonce) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, meta, inline, size, by, src, at, nonce",
         op.meta,
         op.inline ? 1 : 0,
         op.inline ? op.body.slice().buffer : null,
@@ -302,11 +301,18 @@ export class Room extends DurableObject<Env> {
     if (!op.inline)
       for (let seq = 0, at = 0; at < size; seq++, at += CHUNK_BYTES)
         this.sql.exec("INSERT INTO chunks (clip, seq, data) VALUES (?, ?, ?)", row.id, seq, op.body.slice(at, at + CHUNK_BYTES).buffer);
-    const dropped = this.trim(row.id);
+    const { dropped, bytes } = this.trim(row.id);
     if (dropped.length) this.broadcast({ t: "deleted", ids: dropped, full: true }); // (to make room: pages say so)
-    this.broadcastRaw(clipFrame(row));
-    await this.report();
+    this.broadcastRaw(joinFrame({ t: "clip", clip: toClip(row) }, op.inline ? op.body : undefined));
+    await this.report(bytes);
     await this.touch();
+  }
+
+  // A clip with this nonce is here already: sent back to `ws` (true).
+  private resent(ws: WebSocket, nonce?: string): boolean {
+    const had = nonce ? this.sql.exec<Row>("SELECT * FROM clips WHERE nonce = ?", nonce).toArray()[0] : undefined;
+    if (had) this.sendRaw(ws, clipFrame(had));
+    return !!had;
   }
 
   // Whether Clipboard as a whole has room for this one to hold `total`
@@ -325,28 +331,41 @@ export class Room extends DurableObject<Env> {
 
   // Keep within the room's limits (MAX_CLIPS, MAX_ROOM_BYTES,
   // MAX_INLINE_ROOM_BYTES), letting the oldest go; `keep` (the clip just
-  // added or changed) always stays. The ids that went.
-  private trim(keep: number): number[] {
+  // added or changed) always stays. The ids that went, and what the clips
+  // take then (as clipBytes). The table is read once; each clip let go is
+  // taken off what it counted.
+  private trim(keep: number): { dropped: number[]; bytes: number } {
     const dropped: number[] = [];
-    for (;;) {
-      const { n, bytes, inl } = this.sql
-        .exec<{ n: number; bytes: number; inl: number }>(
-          `SELECT COUNT(*) AS n, COALESCE(SUM(${CLIP_BYTES_SQL}), 0) AS bytes, COALESCE(SUM(CASE WHEN inline = 1 THEN size ELSE 0 END), 0) AS inl FROM clips`,
+    let { n, bytes, inl } = this.sql
+      .exec<{ n: number; bytes: number; inl: number }>(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(${CLIP_BYTES_SQL}), 0) AS bytes, COALESCE(SUM(CASE WHEN inline = 1 THEN size ELSE 0 END), 0) AS inl FROM clips`,
+      )
+      .one();
+    while (n > 1) {
+      const only = n > MAX_CLIPS || bytes > MAX_ROOM_BYTES ? "" : inl > MAX_INLINE_ROOM_BYTES ? "inline = 1 AND " : null;
+      if (only === null) break;
+      const gone = this.sql
+        .exec<{ id: number; inline: number; size: number; b: number }>(
+          `DELETE FROM clips WHERE id = (SELECT MIN(id) FROM clips WHERE ${only}id != ?) RETURNING id, inline, size, ${CLIP_BYTES_SQL} AS b`,
+          keep,
         )
-        .one();
-      if (n <= 1) break;
-      if (n > MAX_CLIPS || bytes > MAX_ROOM_BYTES) dropped.push(...this.remove("id = (SELECT MIN(id) FROM clips WHERE id != ?)", keep));
-      else if (inl > MAX_INLINE_ROOM_BYTES) dropped.push(...this.remove("id = (SELECT MIN(id) FROM clips WHERE inline = 1 AND id != ?)", keep));
-      else break;
+        .toArray(); // (never none: with two clips or more, there's one to let go; `keep` alone can't be over the limits)
+      for (const g of gone) {
+        this.sql.exec("DELETE FROM chunks WHERE clip = ?", g.id);
+        dropped.push(g.id);
+        n--;
+        bytes -= g.b;
+        if (g.inline === 1) inl -= g.size;
+      }
     }
-    return dropped;
+    return { dropped, bytes };
   }
 
   // A clip changed (its title, a file's name, or a text's or picture's
   // body): kept in its place, under its id, and sent again to everyone. When
   // it goes stays as it was: 7 days from when it was first posted.
   private async edit(ws: WebSocket, conn: Conn, op: EditOp) {
-    const row = this.sql.exec<Row>("SELECT * FROM clips WHERE id = ?", op.id).toArray()[0];
+    const row = this.sql.exec<{ inline: number; size: number; meta: string }>("SELECT inline, size, meta FROM clips WHERE id = ?", op.id).toArray()[0];
     const of = { for: "edit", id: op.id };
     if (!row) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it.", ...of });
     if (op.body && !row.inline) return this.send(ws, { t: "error", message: "A file can be renamed, but not changed.", ...of });
@@ -368,10 +387,10 @@ export class Room extends DurableObject<Env> {
       )
       .toArray()[0];
     if (!updated) return this.send(ws, { t: "error", message: "That clip is gone: someone deleted it.", ...of }); // while this waited
-    const dropped = this.trim(op.id);
+    const { dropped, bytes } = this.trim(op.id);
     if (dropped.length) this.broadcast({ t: "deleted", ids: dropped, full: true }); // (to make room: pages say so)
     this.broadcastRaw(clipFrame(updated));
-    await this.report();
+    await this.report(bytes);
     await this.touch();
   }
 
@@ -393,11 +412,12 @@ export class Room extends DurableObject<Env> {
     return ROOM_OVERHEAD + this.clipBytes();
   }
 
-  // Tell every device how full the room is now, and the budget what it holds.
-  private async report() {
-    this.broadcast({ t: "usage", bytes: this.clipBytes() });
+  // Tell every device how full the room is now, and the budget what it
+  // holds: `bytes` as clipBytes, when the caller has just worked it out.
+  private async report(bytes = this.clipBytes()) {
+    this.broadcast({ t: "usage", bytes });
     try {
-      await this.budget.record(this.meta!.code, this.totalBytes());
+      await this.budget.record(this.meta!.code, ROOM_OVERHEAD + bytes);
     } catch {
       // the next report puts it right
     }
@@ -425,19 +445,19 @@ export class Room extends DurableObject<Env> {
 
   // When to look again: when the room's big clips are due to be emptied
   // (a week after it was last used), or else when the room is due to go.
-  private nextCheck(): number {
+  private nextCheck(big = this.hasBigClips()): number {
     const used = this.meta!.used;
-    return used + (this.hasBigClips() ? CLIP_TTL_MS : ROOM_TTL_MS); // (a week is sooner than 30 days)
+    return used + (big ? CLIP_TTL_MS : ROOM_TTL_MS); // (a week is sooner than 30 days)
   }
 
   private hasBigClips(): boolean {
     return this.sql.exec("SELECT 1 FROM clips WHERE size > ? LIMIT 1", BIG_CLIP_BYTES).toArray().length > 0;
   }
 
-  private async touch() {
+  private async touch(big?: boolean) {
     this.meta!.used = Date.now();
     await this.ctx.storage.put("meta", this.meta);
-    await this.ctx.storage.setAlarm(this.nextCheck());
+    await this.ctx.storage.setAlarm(this.nextCheck(big));
   }
 
   async alarm() {
@@ -507,8 +527,9 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  // Token bucket: true if this message may go through.
-  private admit(ws: WebSocket, frame: string | ArrayBuffer): boolean {
+  // Token bucket: the connection (as now kept) if this message may go
+  // through, else null.
+  private admit(ws: WebSocket, frame: string | ArrayBuffer): Conn | null {
     const c = ws.deserializeAttachment() as Conn;
     const now = Date.now();
     c.tokens = Math.min(RATE_BURST, c.tokens + ((now - c.at) / 1000) * RATE_PER_SECOND);
@@ -519,10 +540,10 @@ export class Room extends DurableObject<Env> {
       c.strikes = 0;
     } else c.strikes++;
     ws.serializeAttachment(c);
-    if (ok) return true;
+    if (ok) return c;
     if (c.strikes >= RATE_STRIKES) ws.close(1008, "too many messages");
     else this.send(ws, { t: "error", message: "Slow down a little.", ...about(frame) });
-    return false;
+    return null;
   }
 }
 

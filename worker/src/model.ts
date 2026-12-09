@@ -110,8 +110,9 @@ export function joinFrame(head: object, body: Uint8Array = new Uint8Array(0)): A
 // (with the nonce, when it could be read) for one that's too big or empty.
 export function parseClipFrame(frame: ArrayBuffer): ClipOp | null {
   const parts = splitFrame(frame);
-  if (!parts) return null;
-  const { head, body } = parts;
+  return parts && clipOf(parts);
+}
+function clipOf({ head, body }: { head: Record<string, unknown>; body: Uint8Array }): ClipOp | null {
   if (head.t !== "clip" || typeof head.inline !== "boolean" || !isBase64(head.meta, MAX_META_CHARS)) return null;
   const nonce = nonceOf(head.nonce);
   if (body.byteLength < 28) throw new Refusal("That clip is empty.", nonce); // AES-GCM: a 12-byte IV and a 16-byte tag at least
@@ -125,13 +126,20 @@ export function parseClipFrame(frame: ArrayBuffer): ClipOp | null {
 // Refusal for a body that's too small or too big.
 export function parseEditFrame(frame: ArrayBuffer): EditOp | null {
   const parts = splitFrame(frame);
-  if (!parts) return null;
-  const { head, body } = parts;
+  return parts && editOf(parts);
+}
+function editOf({ head, body }: { head: Record<string, unknown>; body: Uint8Array }): EditOp | null {
   if (head.t !== "edit" || !Number.isSafeInteger(head.id) || (head.id as number) <= 0 || !isBase64(head.meta, MAX_META_CHARS)) return null;
   if (!body.byteLength) return { t: "edit", id: head.id as number, meta: head.meta, body: null };
   if (body.byteLength < 28) throw new Refusal("That clip is empty.");
   if (body.byteLength > MAX_INLINE_BYTES) throw new Refusal("That's too big to send.");
   return { t: "edit", id: head.id as number, meta: head.meta, body };
+}
+
+// Either binary message, its header read once.
+export function parseBinary(frame: ArrayBuffer): ClipOp | EditOp | null {
+  const parts = splitFrame(frame);
+  return parts && (parts.head.t === "clip" ? clipOf(parts) : parts.head.t === "edit" ? editOf(parts) : null);
 }
 
 // A JSON message from a page: an Op, or null if it isn't one.

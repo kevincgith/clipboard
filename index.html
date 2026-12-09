@@ -145,7 +145,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     background: radial-gradient(1100px 380px at 50% -160px, color-mix(in srgb, var(--accent) 9%, transparent), transparent) no-repeat, var(--bg); font: var(--fs-md)/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
   main { max-width: 680px; margin: 0 auto; padding: 0 16px max(40px, env(safe-area-inset-bottom)); }
   .card { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 18px; margin-bottom: 12px; }
-  .muted { color: var(--muted); }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .grow { flex: 1; min-width: 0; }
   p { margin: 0 0 12px; }
@@ -171,7 +170,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); cursor: pointer; text-decoration: none; flex: none;
     transition: background-color .15s, color .15s;
   }
-  .icon.warn { color: var(--muted); }
   @media (hover: hover) {
     .btn:not(:disabled):hover { filter: brightness(1.15); }
     .ghost:not(:disabled):hover, .danger:not(:disabled):hover { background: var(--bg); }
@@ -179,7 +177,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     .icon.warn:hover { background: var(--warn-soft); color: var(--warn); }
   }
   .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-weight: 600; font-size: inherit; }
-  .link.warn { color: var(--warn); }
   .link.quiet { color: var(--muted); font-weight: 500; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* A box opens with the focus on its heading (or picture), not its first
@@ -453,12 +450,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .grid .clip img.pic { width: 100%; height: 100%; max-height: none; object-fit: contain; background: none; border-radius: 0; }
   /* Or, chosen with the layout button, filling the box and cropped to it. */
   .grid.fill .clip img.pic { object-fit: cover; }
-  /* Small enough that a two-line name still leaves room for its size under it. */
-  .grid .clip .file { flex-direction: column; align-items: flex-start; gap: 4px; height: 100%; padding: 8px 10px; }
-  .grid .clip .file svg.i { width: 20px; height: 20px; }
   /* In a grid card's fixed height: the name first (two lines at most), then
      the icon beside its size and type, so both always fit. */
-  .grid .clip .file { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "n n" "i s"; align-content: start; column-gap: 6px; row-gap: 4px; }
+  .grid .clip .file { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "n n" "i s"; align-items: flex-start; align-content: start; gap: 4px 6px; height: 100%; padding: 8px 10px; }
   .grid .clip .file > .grow { display: contents; }
   .grid .clip .file > svg.i { grid-area: i; width: 15px; height: 15px; align-self: center; }
   .grid .clip .file b { grid-area: n; }
@@ -940,13 +934,19 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.33c-.55.22-.9.75-.9 1.34v.58"/><path d="M12 16.8v.01"/>',
   };
+  // (Each made once, then copied: copying is cheaper than parsing.)
+  const iconMade = new Map();
   function icon(name) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("class", "i");
-    svg.setAttribute("aria-hidden", "true");
-    svg.innerHTML = ICONS[name]; // our own constant markup only
-    return svg;
+    let svg = iconMade.get(name);
+    if (!svg) {
+      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("class", "i");
+      svg.setAttribute("aria-hidden", "true");
+      svg.innerHTML = ICONS[name]; // our own constant markup only
+      iconMade.set(name, svg);
+    }
+    return svg.cloneNode(true);
   }
   // An element's content: an icon and a label.
   function iconLabel(el, name, label) {
@@ -989,7 +989,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
   const fmtCode = c => c.slice(0, 5) + " " + c.slice(5);
-  const utf8Bytes = s => new TextEncoder().encode(s).byteLength;
+  const utf8Bytes = s => te.encode(s).byteLength;
   const nonce = () => crypto.getRandomValues(new Uint32Array(3)).reduce((s, n) => s + n.toString(36).padStart(7, "0"), "");
   function ago(t) {
     const s = Math.max(0, (Date.now() - t) / 1000);
@@ -998,14 +998,19 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
     return `${Math.floor(s / 86400)} d ago`;
   }
-  const fullTime = t => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  // (Each made once: making a formatter costs far more than using one.)
+  const F_FULL = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }),
+    F_TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }),
+    F_DAY = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }),
+    F_DAY_YEAR = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const fullTime = t => F_FULL.format(t);
   // When, to the minute: the time today, with the day before that (and the
   // year, if not this one).
   function stamp(t) {
     const d = new Date(t), now = new Date();
-    const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const time = F_TIME.format(d);
     if (d.toDateString() === now.toDateString()) return time;
-    const day = d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
+    const day = (d.getFullYear() !== now.getFullYear() ? F_DAY_YEAR : F_DAY).format(d);
     return `${day}, ${time}`;
   }
   function fmtBytes(n) {
@@ -1075,9 +1080,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     // everything. Still opened, so clips and names from then still show.
     legacy: r => r.id,
   };
-  async function seal(r, bytes, ad) {
+  // Sealed: a fresh 12-byte IV, then the ciphertext and tag. As two parts
+  // (for a message, which copies them in once), or joined.
+  async function sealParts(r, bytes, ad) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: te.encode(ad) }, r.key, bytes));
+    return [iv, new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: te.encode(ad) }, r.key, bytes))];
+  }
+  async function seal(r, bytes, ad) {
+    const [iv, ct] = await sealParts(r, bytes, ad);
     const out = new Uint8Array(12 + ct.byteLength);
     out.set(iv);
     out.set(ct, 12);
@@ -1101,7 +1111,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // A device's name, decrypted ("" until a device has said). Sealed with it,
   // after a control character no name can hold, is the device's own random
   // id, so two devices of the same name can be told apart (see checkName).
-  const nameAndDev = (name, dev) => ({ name: cleanName(name) || "Someone", dev: typeof dev === "string" && /^[a-z0-9]{8}$/.test(dev) ? dev : "" });
+  const isDevId = d => typeof d === "string" && /^[a-z0-9]{8}$/.test(d);
+  const nameAndDev = (name, dev) => ({ name: cleanName(name) || "Someone", dev: isDevId(dev) ? dev : "" });
   async function opened(r, s) {
     if (!s) return { name: "Someone", dev: "" };
     if (!r.names.has(s)) {
@@ -1117,13 +1128,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // from.
   const isMine = (r, c) => c.bound ? c.dev === myDev : r.mine.has(c.from);
   // Binary messages, both ways: a 4-byte big-endian length, that much JSON,
-  // then the body.
-  function joinFrame(head, body) {
+  // then the body (in parts, one after the other).
+  function joinFrame(head, ...body) {
     const h = te.encode(JSON.stringify(head));
-    const out = new Uint8Array(4 + h.byteLength + body.byteLength);
+    const out = new Uint8Array(4 + h.byteLength + body.reduce((n, p) => n + p.byteLength, 0));
     new DataView(out.buffer).setUint32(0, h.byteLength);
     out.set(h, 4);
-    out.set(body, 4 + h.byteLength);
+    let at = 4 + h.byteLength;
+    for (const p of body) { out.set(p, at); at += p.byteLength; }
     return out.buffer;
   }
   function splitFrame(buf) {
@@ -1170,7 +1182,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       const dim = n => (Number.isInteger(n) && n > 0 && n < 30000 ? n : 0);
       // `original`: the nonce of the full-size photo, kept as a file, when
       // this is a smaller copy made to show it.
-      const original = typeof meta.original === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(meta.original) ? meta.original : null;
+      const original = isNonce(meta.original) ? meta.original : null;
       return { ...base, kind: "image", mime: meta.mime, name: meta.name ? cleanFileName(meta.name) : "", w: dim(meta.w), h: dim(meta.h), size: bytes.byteLength, blob, url: URL.createObjectURL(blob),
         original, osize: original && Number.isSafeInteger(meta.osize) ? meta.osize : 0 };
     }
@@ -1215,7 +1227,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // sealed with its name.
   const myDev = (() => {
     let d = store.get(DEVICE_KEY, "");
-    if (!/^[a-z0-9]{8}$/.test(d)) {
+    if (!isDevId(d)) {
       d = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
       store.set(DEVICE_KEY, d);
     }
@@ -1224,7 +1236,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // The name this device goes by in a room: its own name, or that name with
   // a number when another device in the room had it first (kept for the
   // room, so it doesn't change back and forth).
-  const roomAs = r => r?.as?.base === myName() ? r.as.name : myName();
+  const roomAs = r => { const n = myName(); return r?.as?.base === n ? r.as.name : n; };
   function announce(r) {
     sealedName(r).then(name => { if (room === r) send({ t: "name", name }, true); });
   }
@@ -1294,12 +1306,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   $("nameChange").onclick = renameDevice;
 
   // ---------- rooms this device has opened ----------
+  const savedRoomName = r => typeof r.name === "string" && r.name ? cleanTitle(r.name).slice(0, MAX_ROOM_NAME_CHARS) : "";
   const recentRooms = () => { const a = store.get(RECENT_KEY, []); return Array.isArray(a) ? a.filter(r => r && CODE_RE.test(r.code)) : []; };
+  const dropRoomData = code => { try { localStorage.removeItem(MINE_KEY + code); localStorage.removeItem(AS_KEY + code); } catch {} };
   function rememberRoom(code) {
-    const had = recentRooms().find(r => r.code === code);
-    const list = [{ code, at: Date.now(), ...(had?.name && { name: had.name }) }, ...recentRooms().filter(r => r.code !== code)];
+    const old = recentRooms(), had = old.find(r => r.code === code);
+    const list = [{ code, at: Date.now(), ...(had?.name && { name: had.name }) }, ...old.filter(r => r.code !== code)];
     store.set(RECENT_KEY, list.slice(0, 6));
-    for (const r of list.slice(6)) { try { localStorage.removeItem(MINE_KEY + r.code); localStorage.removeItem(AS_KEY + r.code); } catch {} }
+    for (const r of list.slice(6)) dropRoomData(r.code);
   }
   // The room's name, kept with it in this device's list ("" takes it off).
   function nameRoom(code, name) {
@@ -1307,25 +1321,23 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   }
   function forgetRoom(code) {
     store.set(RECENT_KEY, recentRooms().filter(r => r.code !== code));
-    try { localStorage.removeItem(MINE_KEY + code); localStorage.removeItem(AS_KEY + code); } catch {}
+    dropRoomData(code);
   }
   function renderRecent() {
     const list = recentRooms(), ul = $("recentList");
     $("recentCard").hidden = !list.length;
     ul.replaceChildren(...list.map(r => {
-      const li = document.createElement("li");
-      const open = Object.assign(document.createElement("button"), { className: "open", type: "button" });
-      const code = Object.assign(document.createElement("span"), { className: "code", textContent: fmtCode(r.code) });
-      const name = typeof r.name === "string" && r.name ? cleanTitle(r.name).slice(0, MAX_ROOM_NAME_CHARS) : "";
-      const when = Object.assign(document.createElement("span"), { className: "when", textContent: "opened " + ago(r.at) });
+      const li = el("li"), open = el("button", "open");
+      const code = el("span", "code", fmtCode(r.code)), when = el("span", "when", "opened " + ago(r.at));
+      const name = savedRoomName(r);
       if (name) { // the name, and under it the code and when
-        const label = Object.assign(document.createElement("span"), { className: "rname" }), sub = Object.assign(document.createElement("span"), { className: "sub" });
+        const label = el("span", "rname"), sub = el("span", "sub");
         sub.append(code, when);
-        label.append(Object.assign(document.createElement("b"), { textContent: name }), sub);
+        label.append(el("b", "", name), sub);
         open.append(label);
       } else open.append(code, when);
       open.onclick = () => go(r.code);
-      const forget = Object.assign(document.createElement("button"), { className: "link quiet", type: "button", textContent: "Forget" });
+      const forget = el("button", "link quiet", "Forget");
       forget.title = "Take it off this list (the room itself stays)";
       forget.onclick = () => { forgetRoom(r.code); renderRecent(); };
       li.append(open, forget);
@@ -1439,6 +1451,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const parts = splitFrame(data);
     const c = parts?.head?.t === "clip" ? parts.head.clip : null;
     if (!c || !Number.isSafeInteger(c.id)) return;
+    // Sent again as it was (after a reconnect): already open here, so not
+    // decrypted again. (Only sealed the current way, where who sent it is
+    // in what's compared.)
+    const old = r.clips.get(c.id);
+    if (old?.bound && old.sealed === c.meta && old.stored === c.size && old.nonce === c.nonce) return onMessage(r, ws, { t: "clip", clip: old });
     let clip;
     try { clip = await openClip(r, c, parts.body); }
     catch {
@@ -1488,7 +1505,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         if (!c || !Number.isSafeInteger(c.id)) return;
         const fresh = !r.clips.has(c.id) && !r.syncing && r.status === "live";
         const old = r.clips.get(c.id);
-        if (old && old.sealed === c.sealed && old.stored === c.stored) { forgetUrl(c); c.url = old.url; c.blob = old.blob; } // already showing it
+        if (old && old.sealed === c.sealed && old.stored === c.stored) { if (old !== c) { forgetUrl(c); c.url = old.url; c.blob = old.blob; } } // already showing it
         else if (old) { // changed: drawn again (one being edited here: when its editor closes)
           const card = clipEls.get("c" + c.id);
           if (card?.classList.contains("editing") && !card.classList.contains("saving")) {
@@ -1667,7 +1684,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (!r) return false;
     if (op.nonce) r.outbox.set(op.nonce, op);
     if (op.nonce && !store.get(NAME_KEY, "")) setMyName(myName()); // (sending: the name it was shown as is kept)
-    const up = r.ws && r.ws.readyState === WebSocket.OPEN && r.status === "live";
+    const up = isLive(r);
     if (up) { try { put(r.ws, op); } catch {} if (op.nonce) watchLine(r, r.ws); }
     else if (!op.nonce && !quiet) toast("Not connected. Reconnecting...");
     if (op.nonce) render();
@@ -1736,7 +1753,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         if (room !== r) return;
         // Who sent it goes inside its details, sealed with them.
         const meta = { ...it.meta, by: roomAs(r), dev: myDev };
-        const frame = joinFrame({ t: "clip", nonce: it.nonce, meta: await sealText(r, JSON.stringify(meta), AD.meta(r, it.nonce)), inline: it.inline }, await seal(r, it.bytes, AD.body(r, it.nonce)));
+        const frame = joinFrame({ t: "clip", nonce: it.nonce, meta: await sealText(r, JSON.stringify(meta), AD.meta(r, it.nonce)), inline: it.inline }, ...await sealParts(r, it.bytes, AD.body(r, it.nonce)));
         await pace(r);
         r.queued.delete(it.nonce);
         if (room === r) send({ t: "clip", nonce: it.nonce, frame, size: frame.byteLength, preview: it.preview });
@@ -1756,10 +1773,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   function sendText(text, title = "") {
     if (!room || !unlocked()) return false;
     if (!text.trim()) { toast("There's nothing to send."); return false; }
-    if (utf8Bytes(text) > MAX_TEXT_BYTES) return "long";
+    const bytes = te.encode(text);
+    if (bytes.byteLength > MAX_TEXT_BYTES) return "long";
     const n = nonce(), secret = secretNext;
     room.queued.add(n); // waiting its turn to go
-    enqueue(async () => [titled({ nonce: n, meta: { k: "text", ...(secret && { secret: true }) }, bytes: te.encode(text), inline: true, preview: { kind: "text", text, ...(secret && { secret: true }) } }, title)]);
+    enqueue(async () => [titled({ nonce: n, meta: { k: "text", ...(secret && { secret: true }) }, bytes, inline: true, preview: { kind: "text", text, ...(secret && { secret: true }) } }, title)]);
     if (secret) setSecretNext(false);
     return n;
   }
@@ -1784,16 +1802,21 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // on its way) is skipped: pressing paste over and over, or dropping the
   // same file twice, sends it once. Known by its contents (a SHA-256 kept
   // on this device only, for this visit), not its name.
-  const fingerprint = async bytes => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(b => b.toString(16).padStart(2, "0")).join("");
-  const stillThere = (r, n) => r.queued.has(n) || r.outbox.has(n) || [...r.clips.values()].some(c => c.nonce === n);
+  const fingerprint = async bytes => hex(await crypto.subtle.digest("SHA-256", bytes));
+  const stillThere = (r, n) => {
+    if (r.queued.has(n) || r.outbox.has(n)) return true;
+    for (const c of r.clips.values()) if (c.nonce === n) return true;
+    return false;
+  };
   async function notSentYet(r, bytes, name) {
     const key = name + "\n" + await fingerprint(bytes), n = r.sentFiles.get(key); // same name and same contents
     if (n && stillThere(r, n)) { toast(name ? `"${name}" is already in the room.` : "That's already in the room."); return null; }
     return key;
   }
-  const fileItem = async (f, extra = {}) => {
+  // (`bytes`: the file's, when they've been read already.)
+  const fileItem = async (f, extra = {}, bytes = null) => {
     const name = cleanFileName(f.name || extra.name), mime = f.type || "";
-    return { nonce: nonce(), meta: { k: "file", name, mime, ...(extra.original && { original: true }) }, bytes: await readFile(f), inline: false,
+    return { nonce: nonce(), meta: { k: "file", name, mime, ...(extra.original && { original: true }) }, bytes: bytes || await readFile(f), inline: false,
       preview: { kind: "file", name, mime, size: f.size, ...(extra.original && { original: true }) } };
   };
   // A picture is shown in the room. If it had to be made smaller to show,
@@ -1803,25 +1826,26 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (!room || !unlocked()) return;
     const r = room;
     enqueue(async () => {
-      const key = await notSentYet(r, await readFile(blob), blob.name && blob.name !== "image.png" ? cleanFileName(blob.name) : "");
+      const bytes = await readFile(blob); // (read once: fingerprinted, then sent)
+      const key = await notSentYet(r, bytes, blob.name && blob.name !== "image.png" ? cleanFileName(blob.name) : "");
       if (!key) return [];
-      const items = await imageItems(blob);
+      const items = await imageItems(blob, bytes);
       titled(items[items.length - 1], title); // the one shown (not its hidden original)
       r.sentFiles.set(key, items[items.length - 1].nonce); // the one shown
       return items;
     });
   }
-  async function imageItems(blob) {
+  async function imageItems(blob, bytes = null) {
     let img;
-    try { img = await prepareImage(blob); }
+    try { img = await prepareImage(blob, bytes); }
     catch (e) {
-      if (e && e.unreadable && !IMAGE_TYPES.includes(blob.type) && blob.size && blob.size <= MAX_FILE_BYTES) return [await fileItem(blob)];
+      if (e && e.unreadable && !IMAGE_TYPES.includes(blob.type) && blob.size && blob.size <= MAX_FILE_BYTES) return [await fileItem(blob, {}, bytes)];
       throw e;
     }
     const items = [], meta = { k: "image", mime: img.mime, w: img.w, h: img.h, ...(blob.name && { name: cleanFileName(blob.name) }) };
     if (img.shrunk && blob.size <= MAX_FILE_BYTES) {
       const ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "");
-      const orig = await fileItem(blob, { name: `photo.${ext}`, original: true });
+      const orig = await fileItem(blob, { name: `photo.${ext}`, original: true }, bytes);
       items.push(orig);
       meta.original = orig.nonce;
       meta.osize = blob.size;
@@ -1866,7 +1890,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const share = sentShare(op);
     if (share === null) return;
     const shown = op.shown || 0;
-    op.shown = share < 1 ? Math.max(shown, 90 * share) : shown + (99 - Math.max(shown, 90)) * 0.06 + (shown < 90 ? 90 - shown : 0);
+    if (share < 1) op.shown = Math.max(shown, 90 * share);
+    else { const s = Math.max(shown, 90); op.shown = s + (99 - s) * 0.06; }
   }
   function sendingText(op) {
     return !op || sentShare(op) === null ? "waiting to send" : `sending ${Math.floor(op.shown || 0)}%`;
@@ -1881,19 +1906,20 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     return bar;
   }
   function showSent(bar, op) {
-    const pct = Math.floor(op?.shown || 0);
+    const pct = String(Math.floor(op?.shown || 0));
+    if (bar.getAttribute("aria-valuenow") === pct) return; // (unchanged: nothing to draw)
     bar.firstChild.style.width = pct + "%";
-    bar.setAttribute("aria-valuenow", String(pct));
+    bar.setAttribute("aria-valuenow", pct);
   }
   setInterval(() => {
-    if (!room) return;
+    if (!room?.outbox.size) return;
     for (const op of room.outbox.values()) {
       if (!op.preview || !hasBar(op.preview)) continue;
       const card = clipEls.get("p" + op.nonce);
       if (!card) continue;
       advance(op);
-      const w = card.querySelector(".when"), bar = card.querySelector(".sendbar");
-      if (w) w.textContent = sendingText(op);
+      const w = card.querySelector(".when"), bar = card.querySelector(".sendbar"), t = sendingText(op);
+      if (w && w.textContent !== t) w.textContent = t;
       if (bar) showSent(bar, op);
     }
   }, 250);
@@ -1903,13 +1929,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // An image ready to send: as it is if the server takes it that size,
   // otherwise redrawn smaller (WebP where the browser can make it, else
   // JPEG) until it fits.
-  async function prepareImage(blob) {
+  async function prepareImage(blob, bytes = null) {
     let bmp;
     try { bmp = await createImageBitmap(blob); } catch { throw Object.assign(new Error("That image couldn't be read."), { unreadable: true }); }
     const w0 = bmp.width, h0 = bmp.height;
     if (IMAGE_TYPES.includes(blob.type) && blob.size <= MAX_PICTURE_BYTES && Math.max(w0, h0) <= MAX_IMAGE_SIDE * 2) {
       bmp.close?.();
-      return { mime: blob.type, w: w0, h: h0, bytes: await blobBytes(blob), shrunk: false };
+      return { mime: blob.type, w: w0, h: h0, bytes: bytes || await blobBytes(blob), shrunk: false };
     }
     let scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(w0, h0));
     const canvas = document.createElement("canvas");
@@ -1940,18 +1966,18 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // (and send) again: only the first press counts, outside text boxes.
   document.addEventListener("keydown", e => {
     if (e.repeat && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v" && room
-      && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+      && !isTextBox(e.target)) e.preventDefault();
   });
   document.addEventListener("paste", e => {
     // (Not behind an open box: a question, the picture viewer.)
-    if (!room || document.querySelector("dialog[open]") || room.status === "gone") return;
+    if (!room || boxOpen() || room.status === "gone") return;
     const dt = e.clipboardData;
     if (!dt) return;
     // Into a text box, copied cells (from Excel or Numbers) go in as text:
     // they come with a picture of them too, but that's not what's meant.
     // They're told apart from a copied file (which brings its name as text,
     // but no web copy) by having both text and a web copy, and only pictures.
-    const inBox = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    const inBox = isTextBox(e.target);
     const cells = dt.types.includes("text/html") && dt.getData("text/plain") && [...dt.files].every(f => f.type.startsWith("image/"));
     if (inBox && cells) return;
     if (dt.files.length) { e.preventDefault(); sendFiles(dt.files, takeTitle()); return; }
@@ -2017,9 +2043,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   $("titleShow").onclick = () => { $("composer").classList.add("titled"); titleEl.focus(); };
   titleEl.addEventListener("blur", () => { if (!titleEl.value) $("composer").classList.remove("titled"); });
   // Secret: in the row on a computer; on a phone, on the line above the box.
-  const narrow = matchMedia("(max-width: 480px)");
-  const placeSecret = () => narrow.matches ? $("opts").append($("secretBtn")) : $("composer").querySelector(".bar .grow").before($("secretBtn"));
-  narrow.addEventListener("change", placeSecret);
+  const placeSecret = () => phoneWide.matches ? $("opts").append($("secretBtn")) : $("composer").querySelector(".bar .grow").before($("secretBtn"));
+  phoneWide.addEventListener("change", placeSecret);
   placeSecret();
   titleEl.addEventListener("keydown", e => {
     if (e.key !== "Enter") return;
@@ -2078,6 +2103,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // Behind an open box (a question, the picture viewer) a drop is taken
   // (so the browser doesn't open the file in place of the page) but not sent.
   const boxOpen = () => !!document.querySelector("dialog[open]");
+  const isTextBox = t => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+  // What went wrong, said as it is unless it's only the network's own words.
+  const errText = (e, fallback) => e instanceof Error && e.message && !/fetch/i.test(e.message) ? e.message : fallback;
   document.addEventListener("dragenter", e => { if (canDrop() && dragsFiles(e)) { dragDepth++; dropEl.hidden = boxOpen(); } });
   document.addEventListener("dragleave", e => { if (canDrop() && dragsFiles(e) && --dragDepth <= 0) { dragDepth = 0; dropEl.hidden = true; } });
   document.addEventListener("dragover", e => { if (canDrop() && dragsFiles(e)) e.preventDefault(); });
@@ -2106,19 +2134,18 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (res.status === 404) throw new Error("That file is gone: it was deleted, or (over 5 MB) the room was inactive for 7 days.");
     if (res.status === 429) throw new Error("Too many downloads at once. Wait a minute and try again.");
     if (!res.ok || !res.body) throw new Error("Couldn't download it. Try again.");
-    const reader = res.body.getReader(), parts = [];
+    // (Read straight into one buffer of the size the room said.)
+    const reader = res.body.getReader(), sealed = new Uint8Array(Number.isSafeInteger(c.stored) && c.stored > 0 ? c.stored : 0);
     let got = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      parts.push(value);
+      if (got + value.byteLength > sealed.byteLength) throw new Error("The download was cut short. Try again.");
+      sealed.set(value, got);
       got += value.byteLength;
       progress(got);
     }
-    if (got !== c.stored) throw new Error("The download was cut short. Try again.");
-    const sealed = new Uint8Array(got);
-    let at = 0;
-    for (const p of parts) { sealed.set(p, at); at += p.byteLength; }
+    if (got !== sealed.byteLength) throw new Error("The download was cut short. Try again.");
     try { return await unseal(r, sealed, c.bound ? AD.body(r, c.nonce) : AD.legacy(r)); } catch { throw new Error("That file couldn't be decrypted."); }
   }
   // Handed to the browser to save. Always as plain bytes, whatever type
@@ -2134,13 +2161,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   async function downloadFile(c, btn, idle = "Download", name = c.name) {
-    const label = pct => iconLabel(btn, "download", pct == null ? idle : `${pct}%`);
+    let last; // (drawn only when the number changes, not on every piece that arrives)
+    const label = pct => { if (pct === last) return; last = pct; iconLabel(btn, "download", pct == null ? idle : `${pct}%`); };
     btn.disabled = true;
     label(0);
     try {
       saveFile(await fetchFile(room, c, got => label(Math.min(99, Math.round(100 * got / c.stored)))), name);
     } catch (e) {
-      toast(e instanceof Error && e.message && !/fetch/i.test(e.message) ? e.message : "Couldn't download it. Check your connection.");
+      toast(errText(e, "Couldn't download it. Check your connection."));
     } finally {
       btn.disabled = false;
       label(null);
@@ -2165,7 +2193,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       setTimeout(() => URL.revokeObjectURL(url), 10 * 60000);
     } catch (e) {
       tab.close();
-      toast(e instanceof Error && e.message && !/fetch/i.test(e.message) ? e.message : "Couldn't open it. Check your connection.");
+      toast(errText(e, "Couldn't open it. Check your connection."));
     } finally {
       btn.disabled = false;
     }
@@ -2223,12 +2251,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const btn = $("exportBtn"), entries = [], missing = [];
     const total = pics.length + files.length;
     let done = 0;
-    const say = msg => toast(msg);
     const progress = n => { btn.classList.add("busy"); iconLabel(btn, "export", `${n}/${total}`); };
     progress(0);
-    const wait = s => { say(`Waiting ${s}s: the server allows so many downloads a minute...`); return new Promise(go => setTimeout(go, s * 1000)); };
+    const wait = s => { toast(`Waiting ${s}s: the server allows so many downloads a minute...`); return new Promise(go => setTimeout(go, s * 1000)); };
     try {
-      say(`Exporting ${total} file${total === 1 ? "" : "s"}...`);
+      toast(`Exporting ${total} file${total === 1 ? "" : "s"}...`);
       for (const c of pics) {
         if (room !== r) return; // left the room: stop
         const o = originalOf(c);
@@ -2240,13 +2267,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
           } catch { bytes = null; }
         }
         if (!bytes && c.blob) bytes = await blobBytes(c.blob);
-        if (bytes) entries.push({ name: unique(name), bytes, at: c.at }); else missing.push(name);
+        if (bytes) entries.push(packed(unique(name), bytes, c.at)); else missing.push(name);
         progress(++done);
       }
       for (const c of files) {
         if (room !== r) return;
         if (c.expired) { missing.push(`${c.name} (deleted: the room was inactive for 7 days)`); progress(++done); continue; }
-        try { entries.push({ name: unique(c.name), bytes: await fetchFile(r, c, undefined, wait), at: c.at }); }
+        try { entries.push(packed(unique(c.name), await fetchFile(r, c, undefined, wait), c.at)); }
         catch (e) { missing.push(`${c.name} (${e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "couldn't be downloaded"})`); }
         progress(++done);
       }
@@ -2256,10 +2283,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       let listed = "";
       if (eachText) {
         for (const c of texts) entries.push({ name: unique(textName(c)), bytes: te.encode(c.text), at: c.at });
-        if (missing.length) entries.push({ name: listed = unique("Not included.txt"), bytes: te.encode(["Not included:", ...missing.map(m => "- " + m), ""].join("\n")), at: Date.now() });
+        if (missing.length) entries.push({ name: listed = unique("Not included.txt"), bytes: te.encode(notIncluded(missing).join("\n")), at: Date.now() });
       } else if (texts.length || missing.length) entries.push({ name: listed = unique("Text clips.txt"), bytes: te.encode(textExport(r, texts, missing)), at: Date.now() });
       saveFile(makeZip(entries), base + ".zip");
-      say(missing.length ? `Exported, except ${missing.length} (listed in ${listed}).` : "Exported.");
+      toast(missing.length ? `Exported, except ${missing.length} (listed in ${listed}).` : "Exported.");
     } catch {
       toast("Couldn't export. Try again.");
     } finally {
@@ -2277,25 +2304,30 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   function textExport(r, texts, missing) {
     const line = "-".repeat(40), out = [`${r.title || "Clipboard room"} (${fmtCode(r.code)})`, `Exported ${fullTime(Date.now())}: ${texts.length} text clip${texts.length === 1 ? "" : "s"}, oldest first.`, ""];
     for (const c of texts) out.push(line, [c.title, c.secret && "secret", c.by, fullTime(c.at)].filter(Boolean).join(" · "), line, c.text, "");
-    if (missing.length) out.push(line, "Not included:", ...missing.map(m => "- " + m), "");
+    if (missing.length) out.push(line, ...notIncluded(missing));
     return out.join("\n");
   }
-  // A zip of `entries` [{name, bytes, at}], stored as they are (most files
-  // are compressed already), names in UTF-8.
+  const notIncluded = missing => ["Not included:", ...missing.map(m => "- " + m), ""];
+  // A file for the zip, its checksum taken now and its bytes handed to the
+  // browser to keep (so a big export isn't all held twice, nor checked all
+  // at once at the end).
+  const packed = (name, bytes, at) => ({ name, at, crc: crc32(bytes), size: bytes.byteLength, data: new Blob([bytes]) });
+  // A zip of `entries` [{name, bytes, at}, or packed], stored as they are
+  // (most files are compressed already), names in UTF-8.
   const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
   function makeZip(entries) {
     const parts = [], central = [];
     let offset = 0, centralSize = 0;
     for (const e of entries) {
-      const name = te.encode(e.name), crc = crc32(e.bytes), size = e.bytes.byteLength, d = new Date(e.at);
+      const name = te.encode(e.name), crc = e.crc ?? crc32(e.bytes), size = e.size ?? e.bytes.byteLength, d = new Date(e.at);
       const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
       const date = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
       const loc = new DataView(new ArrayBuffer(30));
       loc.setUint32(0, 0x04034b50, true); loc.setUint16(4, 20, true); loc.setUint16(6, 0x0800, true); loc.setUint16(8, 0, true);
       loc.setUint16(10, time, true); loc.setUint16(12, date, true); loc.setUint32(14, crc, true); loc.setUint32(18, size, true);
       loc.setUint32(22, size, true); loc.setUint16(26, name.length, true); loc.setUint16(28, 0, true);
-      parts.push(loc, name, e.bytes);
+      parts.push(loc, name, e.data ?? e.bytes);
       const cen = new DataView(new ArrayBuffer(46));
       cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x0800, true);
       cen.setUint16(10, 0, true); cen.setUint16(12, time, true); cen.setUint16(14, date, true); cen.setUint32(16, crc, true);
@@ -2544,13 +2576,19 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     // (M, L, H, Q): error correction codewords per block, and blocks.
     const ECC = [[10, 16, 26, 18, 24, 16, 18, 22, 22, 26], [7, 10, 15, 20, 26, 18, 20, 24, 30, 18], [17, 28, 22, 16, 22, 28, 26, 26, 24, 28], [13, 22, 18, 26, 18, 24, 18, 22, 20, 24]];
     const BLOCKS = [[1, 1, 1, 2, 2, 4, 4, 4, 5, 5], [1, 1, 1, 1, 1, 2, 2, 2, 2, 4], [1, 1, 2, 4, 4, 4, 5, 6, 8, 8], [1, 1, 2, 2, 4, 4, 6, 6, 8, 8]];
+    const FIXED = []; // (each version's, made once: only read)
 
     // ---- the picture in black and white ----
     // Each pixel against those around it; where they're all much the same
     // (inside a big dark square, say), against the whole picture.
+    // (The same picture again, read the other way round: only flipped.)
     let bufs = null;
-    function binarize({ width: w, height: h, data }, inverted) {
-      const n = w * h, W = w + 1;
+    function binarize(img, inverted) {
+      if (bufs?.img === img) {
+        if (bufs.inverted !== inverted) { const d = bufs.dark; for (let i = 0; i < d.length; i++) d[i] ^= 1; bufs.inverted = inverted; }
+        return bufs.b;
+      }
+      const { width: w, height: h, data } = img, n = w * h, W = w + 1;
       if (!bufs || bufs.w !== w || bufs.h !== h) bufs = { w, h, lum: new Uint8Array(n), s1: new Float64Array(W * (h + 1)), s2: new Float64Array(W * (h + 1)), dark: new Uint8Array(n) };
       const { lum, s1, s2, dark } = bufs;
       let all = 0;
@@ -2571,7 +2609,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
           dark[y * w + x] = (spread < 100 ? v < mid : v < mean - 5) !== inverted ? 1 : 0;
         }
       }
-      return { w, h, dark, at: (x, y) => (x = Math.floor(x), y = Math.floor(y), x >= 0 && y >= 0 && x < w && y < h ? dark[y * w + x] : 0) };
+      bufs.img = img;
+      bufs.inverted = inverted;
+      return bufs.b = { w, h, dark, at: (x, y) => (x = Math.floor(x), y = Math.floor(y), x >= 0 && y >= 0 && x < w && y < h ? dark[y * w + x] : 0) };
     }
 
     // ---- the three corner squares ----
@@ -2674,15 +2714,22 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     // modules, if a good one.
     // Its modules there are about `ms` (at a slant, the guess may be off:
     // `wide`, it's tried a little bigger and smaller too).
+    // The alignment square, 5 by 5: each module's place and whether it's dark.
+    const ALIGN = [];
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) ALIGN.push(i, j, Math.max(Math.abs(i), Math.abs(j)) === 1 ? 0 : 1);
     function alignment(b, [cx, cy], ex, ey, ms, wide) {
       const r = Math.ceil(ms * (wide ? 12 : 5));
       let best = 21, sx = 0, sy = 0, n = 0;
       for (const k of wide ? [1, 0.8, 1.25] : [1]) {
         const ax = [ex[0] * k, ex[1] * k], ay = [ey[0] * k, ey[1] * k];
         for (let y = Math.round(cy - r); y <= cy + r; y++) for (let x = Math.round(cx - r); x <= cx + r; x++) {
-          let s = 0;
-          for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++)
-            if (b.at(x + 0.5 + i * ax[0] + j * ay[0], y + 0.5 + i * ax[1] + j * ay[1]) === (Math.max(Math.abs(i), Math.abs(j)) === 1 ? 0 : 1)) s++;
+          // (Given up on as soon as it can't match the best so far.)
+          const most = 25 - best;
+          let miss = 0;
+          for (let t = 0; t < 75 && miss <= most; t += 3)
+            if (b.at(x + 0.5 + ALIGN[t] * ax[0] + ALIGN[t + 1] * ay[0], y + 0.5 + ALIGN[t] * ax[1] + ALIGN[t + 1] * ay[1]) !== ALIGN[t + 2]) miss++;
+          if (miss > most) continue;
+          const s = 25 - miss;
           if (s > best) { best = s; sx = x; sy = y; n = 1; } else if (s === best && n) { sx += x; sy += y; n++; }
         }
       }
@@ -2793,7 +2840,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     function decode(g) {
       const size = g.length, ver = (size - 17) / 4, f = readFormat(g);
       if (f < 0) return null;
-      const level = f >> 3, mask = QR_MASKS[f & 7], fixed = qrFixed(ver), words = [];
+      const level = f >> 3, mask = QR_MASKS[f & 7], fixed = FIXED[ver] ??= qrFixed(ver), words = [];
       // In two-column strips zigzagging up and down from the right, unmasked.
       for (let right = size - 1, cur = 0, n = 0; right >= 1; right -= 2) {
         if (right === 6) right = 5;
@@ -2868,13 +2915,26 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   const clipEls = new Map();
   function el(tag, cls, text) {
     const e = document.createElement(tag);
+    if (tag === "button") e.type = "button"; // (never a form's submit, unless made one)
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
   }
+  // A button that steps through choices: its icon, and what it's set to.
+  function cycleLabel(b, what, ico, name) {
+    b.replaceChildren(icon(ico));
+    b.title = `${what}: ${name}`;
+    b.setAttribute("aria-label", `${what}: ${name}. Change it`);
+  }
+  // A Copy button saying "Copied" for a moment.
+  function flashCopied(b) {
+    iconLabel(b, "check", "Copied");
+    b.classList.add("done");
+    clearTimeout(b.copiedTimer);
+    b.copiedTimer = setTimeout(() => { iconLabel(b, "copy", "Copy"); b.classList.remove("done"); }, 1600);
+  }
   function iconButton(name, label, onclick, cls = "icon") {
     const b = el("button", cls);
-    b.type = "button";
     b.title = label;
     b.setAttribute("aria-label", label);
     b.append(icon(name));
@@ -2890,8 +2950,12 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // Only a hidden picture file sent just before it by the same device: so
   // nobody else's picture can point its Full size (or its delete) at some
   // other file.
-  const originalOf = c => c.original && room ? [...room.clips.values()].find(o => o.kind === "file" && o.original && o.nonce === c.original
-    && o.bound === c.bound && (c.bound ? o.dev === c.dev : o.from === c.from) && o.id < c.id && o.mime.startsWith("image/")) || null : null;
+  function originalOf(c) {
+    if (!c.original || !room) return null;
+    for (const o of room.clips.values())
+      if (o.kind === "file" && o.original && o.nonce === c.original && o.bound === c.bound && (c.bound ? o.dev === c.dev : o.from === c.from) && o.id < c.id && o.mime.startsWith("image/")) return o;
+    return null;
+  }
   // A picture's extension, from its type (never from a name someone chose).
   const imageExt = mime => (String(mime).split("/")[1] || "").replace("jpeg", "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 8).toLowerCase() || "jpg";
   // The full-size original's name when saved: the picture's, with the
@@ -2967,7 +3031,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     card.append(body);
     if (c.kind === "image") {
       const pic = el("button", "picbtn");
-      pic.type = "button";
       pic.title = "View full size";
       const img = el("img", "pic");
       img.src = c.url;
@@ -3021,7 +3084,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       if (c.secret) {
         const mask = el("div", "txt mask", "\u2022".repeat(10)), reveal = el("button", "link reveal", "Reveal");
         mask.setAttribute("aria-label", "Secret, hidden");
-        reveal.type = "button";
         let hideTimer = null;
         const show = on => {
           body.classList.toggle("revealed", on);
@@ -3043,7 +3105,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       // Opened, however long, it can be closed from its bar, which stays in
       // sight at the bottom of the screen while any of the card is.
       const less = iconLabel(el("button", "ghost small less"), "less", "Less");
-      less.type = "button";
       less.title = "Show less";
       less.onclick = toggle;
       card.append(less); // (moved into its bar: see clipEl)
@@ -3063,7 +3124,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       if (c.text.length > FOLD_CHARS || lines > FOLD_LINES) {
         txt.classList.add("folded");
         const more = el("button", "link more", "Show all");
-        more.type = "button";
         more.onclick = () => { more.textContent = txt.classList.toggle("folded") ? "Show all" : "Show less"; };
         body.append(more);
       }
@@ -3104,7 +3164,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       // (In the grid, where there's less room, this stands in for Save.)
       const full = el("button", "ghost small copy full");
       card.classList.add("has-orig");
-      full.type = "button";
       full.title = `Download the original (${fmtBytes(orig.size)})`;
       iconLabel(full, "download", "Full size");
       full.onclick = () => { const o = originalOf(c) || orig; downloadFile(o, full, "Full size", originalName(c, o)); };
@@ -3113,7 +3172,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (c.kind === "file") {
       if (c.expired) return card;
       const dl = el("button", "ghost small copy dl");
-      dl.type = "button";
       dl.title = "Save the file to this device";
       iconLabel(dl, "download", "Save");
       dl.onclick = () => downloadFile(c, dl, "Save");
@@ -3126,16 +3184,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       return card;
     }
     const copy = el("button", "ghost small copy cp");
-    copy.type = "button";
     iconLabel(copy, "copy", "Copy");
-    let reset = null;
     copy.onclick = async () => {
-      if (await copyClip(c)) {
-        iconLabel(copy, "check", "Copied");
-        copy.classList.add("done");
-        clearTimeout(reset);
-        reset = setTimeout(() => { iconLabel(copy, "copy", "Copy"); copy.classList.remove("done"); }, 1600);
-      } else toast(c.kind === "image" ? "This browser can't copy images. Save it, or long-press the image." : "Couldn't copy. Select the text and copy it.");
+      if (await copyClip(c)) flashCopied(copy);
+      else toast(c.kind === "image" ? "This browser can't copy images. Save it, or long-press the image." : "Couldn't copy. Select the text and copy it.");
     };
     acts.append(copy);
     return card;
@@ -3167,7 +3219,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const ext = imageExt(c.mime);
     if (c.name) return `${c.name.replace(/\.[A-Za-z0-9]{1,8}$/, "").replace(/\.+$/, "") || "image"}.${ext}`;
     const d = new Date(c.at), p = n => String(n).padStart(2, "0");
-    const stem = cleanFileName(c.title).replace(/\.+$/, "") || `image ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
+    const stem = cleanFileName(c.title).replace(/\.+$/, "") || `image ${dayStamp(d)} ${p(d.getHours())}.${p(d.getMinutes())}`;
     return `${stem}.${ext}`;
   }
 
@@ -3216,7 +3268,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     changed.hidden = true;
     form.append(changed);
     const row = el("div", "row"), no = el("button", "ghost small", "Cancel"), ok = el("button", "btn small", "Save");
-    no.type = "button";
     ok.type = "submit";
     row.append(no, ok);
     form.append(row);
@@ -3234,6 +3285,12 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       }
     };
     no.onclick = done;
+    // While it's saving, nothing in it can be changed.
+    const lock = on => {
+      card.classList.toggle("saving", on);
+      for (const x of [ok, no, name, pinBox, area, secretBox]) if (x) x.disabled = on;
+      ok.textContent = on ? "Saving..." : "Save";
+    };
     form.onkeydown = e => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); }
       else if (e.key === "Enter" && e.target === area && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); }
@@ -3249,18 +3306,12 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       const res = await saveEdit(cur, nameValue, textValue, flagValues);
       if (res === "same") done();
       else if (res === "sent") { // until the room sends it back and the card is drawn again
-        card.classList.add("saving");
-        ok.disabled = no.disabled = name.disabled = pinBox.disabled = true;
-        if (area) area.disabled = secretBox.disabled = true;
-        ok.textContent = "Saving...";
+        lock(true);
         // Not answered (refused, the line dropped, or nothing back in
         // time): the editor comes back as it was, so nothing typed is lost.
         card.answered = whenAnswered(why => {
           if (!form.isConnected || !card.classList.contains("saving")) return;
-          card.classList.remove("saving");
-          ok.disabled = no.disabled = name.disabled = pinBox.disabled = false;
-          if (area) area.disabled = secretBox.disabled = false;
-          ok.textContent = "Save";
+          lock(false);
           if (why !== "refused") toast(why === "lost" ? "The connection dropped before that was saved. Try again." : "The room didn't answer, so that wasn't saved. Try again.");
         }, what => what.for === "edit" && (what.id === undefined || what.id === c.id));
       }
@@ -3416,9 +3467,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const [ico, name] = VIEWS[view], b = $("viewBtn");
     clipsEl.classList.toggle("grid", isGrid());
     clipsEl.classList.toggle("fill", view === "fill");
-    b.replaceChildren(icon(ico));
-    b.title = `Layout: ${name}`;
-    b.setAttribute("aria-label", `Layout: ${name}. Change it`);
+    cycleLabel(b, "Layout", ico, name);
     // Opened cards close, except one being edited: its editor needs the room.
     for (const e of clipsEl.querySelectorAll(".clip.open:not(.editing)")) e.classList.remove("open");
     for (const e of clipsEl.querySelectorAll(".clip.k-text > .body")) gridStop(e);
@@ -3459,9 +3508,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
     for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = bg;
     const [ico, name] = THEMES[theme], b = $("themeBtn");
-    b.replaceChildren(icon(ico));
-    b.title = `Theme: ${name}`;
-    b.setAttribute("aria-label", `Theme: ${name}. Change it`);
+    cycleLabel(b, "Theme", ico, name);
   }
   $("themeBtn").onclick = () => {
     theme = { auto: "light", light: "dark", dark: "auto" }[theme];
@@ -3524,9 +3571,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   if (!Object.hasOwn(SORTS, sort)) sort = "new";
   function showSort() {
     const [ico, name] = SORTS[sort], b = $("sortBtn");
-    b.replaceChildren(icon(ico));
-    b.title = `Order: ${name}`;
-    b.setAttribute("aria-label", `Order: ${name}. Change it`);
+    cycleLabel(b, "Order", ico, name);
   }
   $("sortBtn").onclick = () => inPlace($("sortBtn"), () => {
     sort = { new: "old", old: "who", who: "new" }[sort];
@@ -3569,9 +3614,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   });
   $("searchBtn").addEventListener("mousedown", e => { if (document.activeElement === $("searchInput")) e.preventDefault(); });
   document.addEventListener("keydown", e => {
-    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || !room || room.status === "gone" || document.querySelector("dialog[open]")) return;
+    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || !room || room.status === "gone" || boxOpen()) return;
     const t = e.target;
-    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return;
+    if (isTextBox(t) || t?.isContentEditable) return;
     e.preventDefault();
     openSearch();
   });
@@ -3585,6 +3630,15 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // which go with their picture.
   const shownClips = r => [...r.clips.values()].filter(c => !(c.kind === "file" && c.original));
 
+  // What search looks in, lowercased once per clip (not on every key typed).
+  const searchCache = new WeakMap();
+  function searchText(c) {
+    const text = c.secret ? "" : c.text;
+    let h = searchCache.get(c);
+    if (!h || h.title !== c.title || h.text !== text || h.name !== c.name || h.by !== c.by)
+      searchCache.set(c, h = { title: c.title, text, name: c.name, by: c.by, low: [c.title, text, c.name, c.by].join("\n").toLowerCase() });
+    return h.low;
+  }
   function render() {
     clearTimeout(renderTimer);
     renderTimer = 0;
@@ -3627,7 +3681,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       const c = el(me ? "button" : "span", "chip" + (me ? " me" : ""));
       c.append(icon(deviceIcon(name)), name);
       if (me) {
-        c.type = "button";
         c.title = "Rename this device (everyone in the room sees it)";
         c.onclick = renameDevice;
         const pen = el("span", "pen");
@@ -3708,7 +3761,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const q = (r.query || "").trim().toLowerCase();
     const filtering = !!(r.filter || r.kind || q);
     const matches = c => (!r.filter || keyOf(c) === r.filter) && (!r.kind || c.kind === r.kind)
-      && (!q || [c.title, c.secret ? "" : c.text, c.name, c.by, isMine(r, c) ? "you" : ""].join("\n").toLowerCase().includes(q));
+      && (!q || searchText(c).includes(q) || (isMine(r, c) && "you".includes(q)));
     const rank = new Map([...groups.keys()].map((k, i) => [k, i]));
     const ORDER = { new: (a, b) => b.id - a.id, old: (a, b) => a.id - b.id, who: (a, b) => rank.get(keyOf(a)) - rank.get(keyOf(b)) || b.id - a.id };
     const want = [], sending = [];
@@ -3756,7 +3809,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     $("filters").hidden = gone || (active.length < 2 && kinds.length < 2);
     const fchip = (key, name, n) => {
       const b = el("button", "fchip");
-      b.type = "button";
       b.setAttribute("aria-pressed", String((r.filter || null) === key));
       if (key) { b.style.setProperty("--who", colour(key)); b.append(el("span", "dot")); }
       b.append(el("span", "", name), el("span", "n", String(n)));
@@ -3767,7 +3819,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     // A chip per kind (tap again to show all kinds).
     const kchip = k => {
       const b = el("button", "fchip kindchip");
-      b.type = "button";
       b.setAttribute("aria-pressed", String(r.kind === k));
       b.append(icon(KINDS[k][1]), el("span", "", KINDS[k][0]), el("span", "n", String(kindCount.get(k))));
       b.title = r.kind === k ? "Show every kind" : `Show only ${KINDS[k][0].toLowerCase()}`;
@@ -3795,7 +3846,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
           : `Check ${fmtCode(r.code)} for a typo. (A room is also removed 30 days after it was last used.)`));
       if (gone && !r.known) {
         const again = el("button", "ghost", "Try another code");
-        again.type = "button";
         again.onclick = () => { const c = fmtCode(r.code); go(null); $("joinCode").value = c; $("joinCode").focus(); $("joinCode").select(); };
         emptyEl.append(again);
       }
@@ -3803,8 +3853,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   }
   // Keep "2 min ago" current.
   setInterval(() => {
-    for (const e of clipsEl.querySelectorAll(".when[data-at]")) e.textContent = ago(Number(e.dataset.at));
-    for (const e of clipsEl.querySelectorAll(".stamp[data-at]")) e.textContent = stamp(Number(e.dataset.at)); // (past midnight, the day shows)
+    // (Written only where it changed: most say the same as 30 s ago.)
+    for (const e of clipsEl.querySelectorAll(".when[data-at]")) { const t = ago(Number(e.dataset.at)); if (e.textContent !== t) e.textContent = t; }
+    for (const e of clipsEl.querySelectorAll(".stamp[data-at]")) { const t = stamp(Number(e.dataset.at)); if (e.textContent !== t) e.textContent = t; } // (past midnight, the day shows)
   }, 30000);
 
   // ---------- fixed parts ----------
@@ -4114,15 +4165,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   iconLabel($("viewerClose"), "close", "Close");
   $("viewerClose").onclick = () => $("viewer").close();
   $("viewer").addEventListener("close", () => { viewing = null; $("viewerImg").removeAttribute("src"); });
-  let viewerReset = null;
   $("viewerCopy").onclick = async () => {
-    const c = viewing, b = $("viewerCopy");
+    const c = viewing;
     if (!c) return;
     if (!(await copyClip(c))) return toast("This browser can't copy images. Save it, or long-press the picture.");
-    iconLabel(b, "check", "Copied");
-    b.classList.add("done");
-    clearTimeout(viewerReset);
-    viewerReset = setTimeout(() => { iconLabel(b, "copy", "Copy"); b.classList.remove("done"); }, 1600);
+    flashCopied($("viewerCopy"));
   };
   $("viewerFull").onclick = () => {
     const c = viewing, o = c && originalOf(c);
@@ -4198,10 +4245,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     $("shareWhat").replaceChildren(...(thumb ? [Object.assign(el("img"), { src: thumb, alt: "" })] : []), words);
     const close = () => { dlg.close(); dlg.oncancel = null; if (thumb) URL.revokeObjectURL(thumb); };
     const cancel = () => { close(); toast("Nothing was sent."); };
-    $("shareRooms").replaceChildren(...recentRooms().map((r, i) => {
-      const li = document.createElement("li"), b = el("button", i ? "ghost" : "btn");
-      b.type = "button";
-      const name = typeof r.name === "string" && r.name ? cleanTitle(r.name).slice(0, MAX_ROOM_NAME_CHARS) : "";
+    const recent = recentRooms();
+    $("shareRooms").replaceChildren(...recent.map((r, i) => {
+      const li = el("li"), b = el("button", i ? "ghost" : "btn");
+      const name = savedRoomName(r);
       const label = el("span", "rname");
       label.append(el("b", "", "Send to " + (name || fmtCode(r.code))), el("span", "sub", (name ? fmtCode(r.code) + " · " : "") + "opened " + ago(r.at)));
       b.append(icon("send"), label);
@@ -4209,9 +4256,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       li.append(b);
       return li;
     }));
-    $("shareRooms").hidden = !recentRooms().length;
-    $("shareNew").classList.toggle("btn", !recentRooms().length); // (with no room to pick, making one is the way)
-    $("shareNew").classList.toggle("ghost", !!recentRooms().length);
+    $("shareRooms").hidden = !recent.length;
+    $("shareNew").classList.toggle("btn", !recent.length); // (with no room to pick, making one is the way)
+    $("shareNew").classList.toggle("ghost", !!recent.length);
     $("shareNew").onclick = () => { close(); pendingShare = { ...s, code: null }; $("newRoom").click(); };
     $("shareCancel").onclick = cancel;
     dlg.oncancel = e => { e.preventDefault(); cancel(); };

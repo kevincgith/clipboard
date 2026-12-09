@@ -15,7 +15,10 @@ const fresh = () => Date.now(); // made just now
 const addresses = (b: Stub) =>
   runInDurableObject(b, (_, state) => state.storage.sql.exec<{ key: string; day: number; bytes: number; rooms: number }>("SELECT * FROM addresses ORDER BY day").toArray());
 // Make every address's row look a day older (as if the day had turned).
-const yesterday = (b: Stub) => runInDurableObject(b, (_, state) => void state.storage.sql.exec("UPDATE addresses SET day = day - 1"));
+const yesterday = (b: Stub) => runInDurableObject(b, (budget, state) => {
+  state.storage.sql.exec("UPDATE addresses SET day = day - 1");
+  (budget as unknown as { swept: number }).swept = -1; // (as if the day had turned)
+});
 const keyFor = async (address: string, day = Math.floor(Date.now() / DAY_MS)) => {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${day}|${address}`));
   return [...new Uint8Array(hash, 0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
