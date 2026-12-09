@@ -15,12 +15,24 @@
 
 const SHARE_CACHE = "clipboard-share";
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (e) => {
+  self.skipWaiting();
+  // Where the browser can be told so (Chrome 123 on), it sends every GET
+  // (the page loading, its icons) straight to the network without even
+  // starting this worker: only a share, a POST, comes here. (Elsewhere,
+  // the fetch handler below lets them go just the same, a little later.)
+  try {
+    if (e.addRoutes) e.waitUntil(e.addRoutes({ condition: { requestMethod: "GET" }, source: "network" }).catch(() => {}));
+  } catch {
+    // not understood: as before
+  }
+});
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", (e) => {
+  if (e.request.method !== "POST") return;
   const url = new URL(e.request.url);
-  if (e.request.method !== "POST" || url.origin !== self.location.origin || !url.searchParams.has("share")) return;
+  if (url.origin !== self.location.origin || !url.searchParams.has("share")) return;
   e.respondWith(keep(e.request));
 });
 

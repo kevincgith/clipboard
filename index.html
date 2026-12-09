@@ -161,8 +161,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   }
   .btn { background: var(--primary); color: var(--primary-ink); }
   .btn.destructive { background: var(--warn); color: var(--warn-ink); }
-  .ghost { background: var(--card); border-color: var(--border); }
-  .danger { background: var(--card); border-color: var(--border); color: var(--warn); }
+  .ghost, .danger { background: var(--card); border-color: var(--border); }
+  .danger { color: var(--warn); }
   .small { height: var(--h-sm); padding: 0 12px; font-size: var(--fs-sm); }
   .btn:disabled, .ghost:disabled, .danger:disabled { opacity: .4; cursor: default; }
   .icon {
@@ -194,10 +194,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
 
   /* ---------- top bar ---------- */
-  .top { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 12px; }
   /* It stays at the top as the clips scroll, so Live, Checking or Offline is
      always in sight: across the page's width, over a blur of what's under it. */
-  .top { position: sticky; top: 0; z-index: 30; margin-inline: -16px; padding: max(10px, env(safe-area-inset-top)) 16px 6px; margin-bottom: 8px; }
+  .top { display: flex; align-items: center; gap: 10px; min-height: 44px; position: sticky; top: 0; z-index: 30; margin-inline: -16px; padding: max(10px, env(safe-area-inset-top)) 16px 6px; margin-bottom: 8px; }
   /* Its backdrop only once the page has scrolled (at the top, it's the page's
      own), from one side of the window to the other. */
   html.scrolled .top { --topbg: color-mix(in srgb, var(--bg) 84%, transparent); background: var(--topbg); box-shadow: 0 0 0 100vmax var(--topbg); clip-path: inset(0 -100vmax);
@@ -272,10 +271,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .grid .clip .psize { display: block; position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: var(--r-pill); background: var(--scrim); color: #fff; font-size: var(--fs-xs); font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; pointer-events: none; }
   .devices { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-pill); background: var(--bg); font-size: var(--fs-xs); font-weight: 600; }
-  .chip svg.i { width: 14px; height: 14px; color: var(--muted); }
+  .chip svg.i { width: 14px; height: 14px; color: var(--who, var(--muted)); }
   .chip.me { color: var(--muted); }
   .chip .you { font-weight: 500; color: var(--faint); }
-  .chip svg.i { color: var(--who, var(--muted)); }
   /* This device's own chip: tap to rename it. */
   button.chip { border: 0; cursor: pointer; font: inherit; font-size: var(--fs-xs); font-weight: 600; }
   button.chip .pen svg.i { width: 12px; height: 12px; color: var(--faint); }
@@ -365,7 +363,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .meta { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); margin: 2px 4px 8px 0; }
   .clip .meta svg.i { width: 14px; height: 14px; }
   .clip .meta b { color: var(--text); font-weight: 600; }
-  .clip .meta .sep { color: var(--faint); }
+  .clip .meta .sep { color: var(--faint); margin: 0 4px; }
   .clip .acts { display: flex; align-items: center; gap: 2px; margin-left: auto; }
   .clip .bottom { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
   .clip .bottom .foot { flex: 1; min-width: 0; margin: 0; }
@@ -401,15 +399,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     body:has(#room:not([hidden]) .clips.grid) main { max-width: 960px; }
     .clips.grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
-  .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 10px 10px 54px 14px; }
+  .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 10px 10px 54px 14px; container-type: inline-size; }
   .grid .clip .meta { align-items: flex-start; min-height: 0; min-width: 0; }
   /* A long title gives way ("…"), never who sent it. */
   .grid .clip .meta .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .grid .clip .acts { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: 0; }
+  .grid .clip .acts { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: 0; gap: 0; }
   .grid .clip .acts .copy { order: -2; flex: 1; min-width: 0; padding: 0 8px; margin-right: 4px; }
   /* Copy is a card's main action in the grid: the widest button along its
      foot, tinted, with its label when the card has room for it. */
-  .grid .clip { container-type: inline-size; }
   .grid .clip .acts .copy:not(.full) { flex: 1; min-width: 44px; padding: 0 10px; margin: 0 6px 0 0; background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; overflow: hidden; white-space: nowrap; }
   .grid .clip .acts .copy.done { background: var(--hit-soft); color: var(--hit); }
   @container (max-width: 190px) { .grid .clip .acts .copy:not(.full) { padding: 0; gap: 0; font-size: 0; } }
@@ -425,7 +422,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   @container (max-width: 190px) { .grid .clip .acts :is(.save, .full, .open, .view) { display: none; } }
   /* Up to four buttons along a card's foot: a little narrower, so they fit
      on a phone; "edited" only in the list (and on an opened card). */
-  .grid .clip .acts { gap: 0; }
   .grid .clip .acts .icon { width: 34px; }
   .grid .clip:not(.open) .meta .ed { display: none; }
   @media (max-width: 340px) { .clips.grid { grid-template-columns: minmax(0, 1fr); } }
@@ -455,20 +451,17 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .grid .clip .file { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "n n" "i s"; align-items: flex-start; align-content: start; gap: 4px 6px; height: 100%; padding: 8px 10px; }
   .grid .clip .file > .grow { display: contents; }
   .grid .clip .file > svg.i { grid-area: i; width: 15px; height: 15px; align-self: center; }
-  .grid .clip .file b { grid-area: n; }
   .grid .clip .file span { grid-area: s; align-self: center; }
-  .grid .clip .file b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); }
-  .grid .clip.open { grid-column: 1 / -1; height: auto; }
+  .grid .clip .file b { grid-area: n; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); }
+  .grid .clip.open { grid-column: 1 / -1; height: auto; padding-bottom: 0; }
   .grid .clip.open .txt { font-size: var(--fs-md); }
   .grid .clip.open pre.txt { font-size: var(--fs-sm); }
   .grid .clip.open .foot { display: block; }
-  .grid .clip.open .acts { justify-content: flex-end; }
+  .grid .clip.open .acts { justify-content: flex-end; position: static; }
   .grid .clip.open .acts .copy { order: 0; flex: none; padding: 0 12px; margin: 0 0 0 4px; }
   /* Opened: its bar (size, buttons, Show less) stays at the bottom of the
      screen while the card is longer than it. */
-  .grid .clip.open { padding-bottom: 0; }
   .grid .clip.open .bottom { position: sticky; bottom: 0; z-index: 1; margin: 8px -10px 0 -14px; padding: 8px 10px 10px 14px; background: var(--card); border-top: 1px solid var(--border); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-  .grid .clip.open .acts { position: static; }
   .clip .less { display: none; }
   .grid .clip.open .bottom .less { display: inline-flex; flex: none; gap: 4px; padding: 0 10px 0 6px; }
   .clips .clip.editing .bottom { display: none; }
@@ -520,7 +513,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .editor textarea { height: auto; min-height: 5em; max-height: 50vh; padding: 9px 12px; resize: vertical; line-height: 1.45; font-size: var(--fs-md); }
   .clip .editor .row { display: flex; justify-content: flex-end; gap: 6px; }
   .clip .editor .changed { margin: 0; font-size: var(--fs-xs); color: var(--wait); }
-  .clips .clip.editing .acts, .clips .clip.editing .foot, .clips .clip.editing .more, .clips .clip.editing:not(.k-image) .body { display: none; }
+  .clips .clip.editing .more, .clips .clip.editing:not(.k-image) .body { display: none; } /* (its buttons and size: in .bottom, hidden above) */
   .clip.editing.k-image .body { margin-top: 8px; }
   .grid .clip.editing { padding-bottom: 12px; }
   .grid .clip.editing.k-image .body { flex: none; height: 9rem; }
@@ -543,7 +536,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   /* A narrow grid card: the time of day gives way to who sent it. */
   @container (max-width: 190px) { .grid .clip .meta .mtime :is(.stamp, .sep:not(.lead):not(.ed)) { display: none; } }
   .clip .meta .mtime .lead { display: none; }
-  .clip .meta .sep { margin: 0 4px; }
   .clip .meta .ctitle { font-weight: 600; }
   .clip .meta .edited { color: var(--faint); }
   .clips .clip .acts .icon.del.armed { width: auto; gap: 5px; padding: 0 10px; background: var(--warn); color: var(--warn-ink); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; animation: arm .15s ease-out; }
@@ -3691,7 +3683,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       if (k) c.style.setProperty("--who", k);
       return c;
     };
-    devices.replaceChildren(...(renamingDevice ? [] : [chip(roomAs(r), true, "me")]), ...others.map(p => chip(p.name, false, p.dev ? "d:" + p.dev : "")));
+    // (Made again only when what they show changes: render runs on every
+    // message, and a chip made again loses the focus.)
+    const devSig = JSON.stringify([renamingDevice, roomAs(r), colour("me"), others.map(p => [p.name, colour(p.dev ? "d:" + p.dev : "")])]);
+    if (devices.sig !== devSig) {
+      devices.sig = devSig;
+      devices.replaceChildren(...(renamingDevice ? [] : [chip(roomAs(r), true, "me")]), ...others.map(p => chip(p.name, false, p.dev ? "d:" + p.dev : "")));
+    }
     // Once, while this device goes by the name guessed for it: say so, and
     // offer to change it.
     $("namePrompt").hidden = gone || r.status !== "live" || renamingDevice || !!store.get(NAME_KEY, "");
@@ -3720,7 +3718,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const inviteOpen = !gone && (r.inviteOpen ?? (r.status === "live" && !others.length && !r.clips.size));
     $("invite").hidden = !inviteOpen;
     $("inviteBtn").hidden = gone;
-    iconLabel($("inviteBtn"), "invite", inviteOpen ? "Hide" : "Invite");
+    if ($("inviteBtn").textContent !== (inviteOpen ? "Hide" : "Invite")) iconLabel($("inviteBtn"), "invite", inviteOpen ? "Hide" : "Invite");
     $("inviteBtn").title = inviteOpen ? "Hide the link" : "Add another device";
     const to = r.title ? ` to “${r.title}”` : "";
     $("inviteText").textContent = (others.length ? `To add a device${to}, open` : `No other device here yet. To add one${to}, open`) +
@@ -3789,7 +3787,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       const key = pending ? "me" : keyOf(c);
       e.hidden = pending ? filtering : !matches(c);
       if (!pending && !e.hidden) showing++;
-      e.style.setProperty("--who", colour(key));
+      const who = colour(key);
+      if (e.style.getPropertyValue("--who") !== who) e.style.setProperty("--who", who);
       const at = prev ? prev.nextSibling : clipsEl.firstChild;
       if (at !== e) clipsEl.insertBefore(e, at);
       prev = e;
@@ -3825,9 +3824,17 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       b.onclick = () => { r.kind = r.kind === k ? null : k; render(); };
       return b;
     };
-    const kindChips = kinds.length < 2 ? [] : kinds.map(kchip);
-    const senderChips = active.length < 2 ? [] : [fchip(null, "Everyone", shown.length), ...active.map(g => fchip(g.key, g.name, g.n))];
-    $("senders").replaceChildren(...kindChips, ...(kindChips.length && senderChips.length ? [el("span", "gap")] : []), ...senderChips);
+    // (Made again only when what they show changes, or for another room:
+    // their taps act on this one.)
+    const senders = $("senders"), chipSig = JSON.stringify([r.filter || null, r.kind || null, shown.length,
+      kinds.length < 2 ? [] : kinds.map(k => [k, kindCount.get(k)]), active.length < 2 ? [] : active.map(g => [g.key, g.name, g.n, colour(g.key)])]);
+    if (senders.sig !== chipSig || senders.room !== r) {
+      senders.sig = chipSig;
+      senders.room = r;
+      const kindChips = kinds.length < 2 ? [] : kinds.map(kchip);
+      const senderChips = active.length < 2 ? [] : [fchip(null, "Everyone", shown.length), ...active.map(g => fchip(g.key, g.name, g.n))];
+      senders.replaceChildren(...kindChips, ...(kindChips.length && senderChips.length ? [el("span", "gap")] : []), ...senderChips);
+    }
     $("sortBtn").disabled = shown.length < 2;
     $("clearBtn").disabled = !r.clips.size;
     $("exportBtn").disabled = !r.clips.size || exporting;
