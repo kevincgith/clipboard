@@ -59,7 +59,7 @@ export type DeviceOptions = {
   contextOptions?: BrowserContextOptions;
 };
 
-type Link = { page: WebSocketRoute; server: WebSocketRoute; late?: Buffer | "sent" };
+type Link = { page: WebSocketRoute; server: WebSocketRoute; late?: Buffer | "sent"; dead?: boolean };
 const isClipFrame = (m: string | Buffer) => {
   if (typeof m === "string" || m.length < 4) return false;
   const len = m.readUInt32BE(0);
@@ -121,6 +121,7 @@ export class Device {
       this.links.add(link);
       ws.onMessage((m) => {
         this.frames.push({ dir: "up", data: m });
+        if (link.dead) return; // (lost: no signal)
         if (this.dropAfterClip && isClipFrame(m)) {
           // The line drops just as the clip goes: the page's side closes at
           // once, while the clip is still on its way to the room over the old
@@ -140,6 +141,7 @@ export class Device {
           if (link.late === "sent" && typeof m !== "string") server.close({ code: 1000 }).catch(() => {});
           return;
         }
+        if (link.dead) return;
         this.frames.push({ dir: "down", data: m });
         ws.send(m);
         const late = this.late;
@@ -169,6 +171,10 @@ export class Device {
   /** The server drops this device's connections. */
   dropConnections() {
     for (const l of [...this.links]) this.cut(l);
+  }
+  /** This device's connections go quiet without closing, as when the signal goes: nothing gets through either way. */
+  silenceConnections() {
+    for (const l of this.links) l.dead = true;
   }
   /** New connections wait (the server is unreachable) until `letConnect`. */
   holdConnections() {

@@ -147,7 +147,7 @@ test("files dragged onto the page show the drop cover, and are sent when dropped
   await dropFiles(a.page);
   await expect(a.page.locator("#drop")).toBeHidden();
   await expect(card(b.page, "dropped-file.txt")).toBeVisible();
-  const got = await download(b.page, () => card(b.page, "dropped-file.txt").getByRole("button", { name: "Download" }).click());
+  const got = await download(b.page, () => card(b.page, "dropped-file.txt").getByRole("button", { name: "Save", exact: true }).click());
   expect(got.name).toBe("dropped-file.txt");
   expect(got.bytes.equals(body)).toBe(true);
 });
@@ -203,7 +203,7 @@ test("text over 256 KB asks first, then goes as a .txt file", async () => {
   await expect(box).toHaveValue("");
   const file = card(b.page, "Server log from the night shift.txt");
   await expect(file).toBeVisible();
-  const got = await download(b.page, () => file.getByRole("button", { name: "Download" }).click());
+  const got = await download(b.page, () => file.getByRole("button", { name: "Save", exact: true }).click());
   expect(got.name).toBe("Server log from the night shift.txt");
   expect(got.bytes.toString("utf8")).toBe(long);
 });

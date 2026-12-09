@@ -52,7 +52,7 @@ test("a room on a phone fits the screen, with Paste and Attach to hand and no ke
   const { page } = phone;
   code = await newRoom(phone);
   // Named after the phone it's on, and asked once.
-  await expect(page.locator("#namePrompt")).toContainText("Others in this room see this device as “iPhone”.");
+  await expect(page.locator("#namePrompt")).toContainText("Others see this device as “iPhone”.");
   await page.locator("#namePrompt").getByRole("button", { name: "Keep" }).click();
   await expect(page.locator("#namePrompt")).toBeHidden();
   // The invite: the link to share, but no QR code (it's the phone that would scan one).
@@ -62,6 +62,13 @@ test("a room on a phone fits the screen, with Paste and Attach to hand and no ke
   await expect(page.locator("#copyLink")).toHaveText(share ? "Share link" : "Copy link");
   // Paste and Attach, but no ⌘ hints.
   await expect(page.getByRole("button", { name: "Paste" })).toBeInViewport();
+  // With the box empty, Paste is the main button, where Send goes; typing brings Send back.
+  await expect(page.locator("#pasteBtn")).toHaveClass(/\bbtn\b/);
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeHidden();
+  await page.getByLabel("Text to send").fill("x");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.locator("#pasteBtn")).not.toHaveClass(/\bbtn\b/);
+  await page.getByLabel("Text to send").fill("");
   await expect(page.getByText("Attach", { exact: true })).toBeInViewport();
   await expect(page.locator("#sendHint")).toBeHidden();
   await expect(page.locator("#tip")).toBeHidden();

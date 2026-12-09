@@ -1,0 +1,79 @@
+#!/bin/sh
+# Runs Clipboard's tests before a push, and stops the push if any fail.
+#
+#   worker/ changed                          -> the Worker's type check and tests (seconds)
+#   index.html, sw.js, worker/ or e2e/ changed -> the page's tests in Chrome (a few minutes)
+#   anything else (README, LICENSE...)       -> nothing to run
+#
+# Turned on once per clone with:  git config core.hooksPath .githooks
+# To push without the tests, once: git push --no-verify
+
+set -u
+root=$(git rev-parse --show-toplevel) || exit 1
+zero=0000000000000000000000000000000000000000
+
+# What's being pushed: git gives a line per ref, "<local ref> <local sha> <remote ref> <remote sha>".
+changed=""
+while read -r _ local_sha _ remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue # (a branch being deleted: nothing to test)
+  if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    # A new branch, or one the remote has but this clone doesn't know:
+    # compare with the default branch as last fetched, or test everything.
+    base=$(git merge-base "$local_sha" origin/HEAD 2>/dev/null || true)
+    if [ -n "$base" ] && [ "$base" != "$local_sha" ]; then
+      changed="$changed
+$(git diff --name-only "$base" "$local_sha")"
+    else
+      changed="$changed
+worker/ index.html"
+    fi
+  else
+    changed="$changed
+$(git diff --name-only "$remote_sha" "$local_sha")"
+  fi
+done
+
+worker=no
+page=no
+for f in $changed; do
+  case "$f" in
+    worker/*) worker=yes; page=yes ;;
+    index.html|sw.js|e2e/*) page=yes ;;
+  esac
+done
+
+if [ "$worker" = no ] && [ "$page" = no ]; then
+  echo "pre-push: no code changed, so no tests to run."
+  exit 0
+fi
+
+fail() {
+  echo
+  echo "pre-push: $1 failed, so nothing was pushed."
+  echo "          Fix it and push again (or, to push anyway: git push --no-verify)."
+  exit 1
+}
+
+need() { # $1: folder
+  if [ ! -d "$root/$1/node_modules" ]; then
+    echo "pre-push: installing $1/'s packages first..."
+    (cd "$root/$1" && npm install --no-audit --no-fund) || fail "npm install in $1/"
+  fi
+}
+
+if [ "$worker" = yes ]; then
+  echo "pre-push: the Worker's type check and tests..."
+  need worker
+  (cd "$root/worker" && npm run --silent typecheck && npx vitest run) || fail "The Worker's tests"
+fi
+
+if [ "$page" = yes ]; then
+  echo "pre-push: the page's tests in Chrome (a few minutes)..."
+  need worker
+  need e2e
+  # (CI=1: always its own fresh servers, never a `wrangler dev` left running,
+  # whose stored rooms count towards the day's limit.)
+  (cd "$root/e2e" && CI=1 npx playwright test --reporter=dot) || fail "The page's tests"
+fi
+
+echo "pre-push: all tests passed."

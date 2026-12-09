@@ -2,7 +2,7 @@
 // device names (Keep / Rename, renaming from your own chip, "2" for a second
 // device of the same name), the room's name, the size bar, and who's here.
 import { test, expect, type Page } from "@playwright/test";
-import { Device, newRoom, enter, sendText, settled, attach, card, clips, toast, live, remember, expectNothingReadableSent } from "./support/app";
+import { Device, newRoom, enter, sendText, settled, attach, card, clips, toast, live, remember, askDialog, codeOf, expectNothingReadableSent } from "./support/app";
 import { clipboardText } from "./support/page";
 import crypto from "node:crypto";
 
@@ -207,7 +207,7 @@ test("a device going by a guessed name is asked once whether to Keep it or Renam
   await enter(d, code);
   const prompt = d.page.locator("#namePrompt");
   await expect(prompt).toBeVisible();
-  await expect(prompt).toContainText("Others in this room see this device as “Mac”.");
+  await expect(prompt).toContainText("Others see this device as “Mac”.");
   await expect(others(a.page)).toContainText(["Mac"]);
   await prompt.getByRole("button", { name: "Keep" }).click();
   await expect(prompt).toBeHidden();
@@ -248,4 +248,48 @@ test("a second device of the same name gets a 2 in that room", async ({ browser 
   await live(second.page);
   await expect(myChip(second.page)).toContainText("Twin Laptop Name 2");
   await expect(clips(second.page)).toHaveCount(2);
+});
+
+test("Delete room clears every clip for everyone, then takes the room off this device's list and leaves it", async ({ browser }) => {
+  const mine = await device(browser, "Deleting Laptop");
+  const theirs = await device(browser, "Watching Phone");
+  const code = await newRoom(mine);
+  await enter(theirs, code);
+  await sendText(mine, "a clip in a room about to be deleted");
+  await expect(card(theirs.page, "a clip in a room about to be deleted")).toBeVisible();
+  const { page } = mine;
+  // Asked first; No changes nothing.
+  await page.getByRole("button", { name: "Delete room" }).click();
+  await expect(askDialog(page)).toContainText("All 1 clip in it is deleted for everyone, and it comes off this device's list. Anyone with the code can still open it, empty.");
+  await askDialog(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(clips(page)).toHaveCount(1);
+  await page.getByRole("button", { name: "Delete room" }).click();
+  await askDialog(page).getByRole("button", { name: "Delete room" }).click();
+  await expect(toast(page)).toHaveText("Room deleted.");
+  await expect(page.locator("#home")).toBeVisible();
+  await expect(page.locator("#recentList")).not.toContainText(fmt(code));
+  await expect(clips(theirs.page)).toHaveCount(0); // gone for the other device too, which stays in the (empty) room
+  await live(theirs.page);
+});
+
+test("sending a clip keeps the name a device was shown as, so it isn't asked again", async ({ browser }) => {
+  const d = await device(browser, null); // the page guesses: "Mac"
+  await enter(d, code);
+  await expect(d.page.locator("#namePrompt")).toBeVisible();
+  await sendText(d, "sent before answering the name prompt");
+  await expect(d.page.locator("#namePrompt")).toBeHidden();
+  expect(await d.page.evaluate(() => localStorage.getItem("clipboard.name"))).toBe(JSON.stringify("Mac"));
+  await d.page.reload();
+  await live(d.page);
+  await expect(d.page.locator("#namePrompt")).toBeHidden();
+});
+
+test("pasting a room's link into Join opens the room, with no tap on Join", async ({ browser }) => {
+  const d = await device(browser, "Paste Join Laptop");
+  await d.page.goto("/");
+  await d.page.evaluate((t) => navigator.clipboard.writeText(t), `http://localhost:8790/#room=${code}`);
+  await d.page.getByRole("textbox", { name: "Room code or link" }).focus();
+  await d.page.keyboard.press("ControlOrMeta+V");
+  await live(d.page);
+  expect(codeOf(d.page)).toBe(code);
 });

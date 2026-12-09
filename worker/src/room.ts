@@ -36,8 +36,9 @@ export const CLIP_OVERHEAD = 128;
 export const ROOM_OVERHEAD = 64 * 1024;
 const CLIP_BYTES_SQL = `size + LENGTH(meta) + LENGTH(by) + COALESCE(LENGTH(nonce), 0) + ${CLIP_OVERHEAD}`;
 // What's kept how long. A big clip (over BIG_CLIP_BYTES as stored: 5 MiB,
-// plus the encryption's IV and tag) has its body deleted this long after it
-// was posted, to free up space: the clip stays, with its encrypted name, as
+// plus the encryption's IV and tag) has its body deleted once its room has
+// gone this long without being opened or posted to (each use starts the
+// week again), to free up space: the clip stays, with its encrypted name, as
 // a note that it was (size 0). Anything smaller (text, pictures, small
 // files) stays as long as the room. A room, with everything in it, is
 // removed this long after it was last opened or posted to (never while a
@@ -422,12 +423,15 @@ export class Room extends DurableObject<Env> {
 
   // ---- Clean-up ------------------------------------------------------------------
 
-  // When to look again: when the oldest big clip is due to be emptied, or
-  // when the room is due to go, whichever is sooner.
+  // When to look again: when the room's big clips are due to be emptied
+  // (a week after it was last used), or else when the room is due to go.
   private nextCheck(): number {
-    const { at } = this.sql.exec<{ at: number | null }>("SELECT MIN(at) AS at FROM clips WHERE size > ?", BIG_CLIP_BYTES).one();
-    const room = this.meta!.used + ROOM_TTL_MS;
-    return at !== null ? Math.min(at + CLIP_TTL_MS, room) : room;
+    const used = this.meta!.used;
+    return used + (this.hasBigClips() ? CLIP_TTL_MS : ROOM_TTL_MS); // (a week is sooner than 30 days)
+  }
+
+  private hasBigClips(): boolean {
+    return this.sql.exec("SELECT 1 FROM clips WHERE size > ? LIMIT 1", BIG_CLIP_BYTES).toArray().length > 0;
   }
 
   private async touch() {
@@ -439,10 +443,12 @@ export class Room extends DurableObject<Env> {
   async alarm() {
     if (!this.meta) return;
     const now = Date.now();
-    // Big clips a week old: their bodies go, and every device is told.
-    const emptied = this.sql
-      .exec<Row>("UPDATE clips SET data = NULL, size = 0 WHERE size > ? AND at <= ? RETURNING *", BIG_CLIP_BYTES, now - CLIP_TTL_MS)
-      .toArray();
+    // A week since the room was last used: its big clips' bodies go, and
+    // every device is told.
+    const emptied =
+      now >= this.meta.used + CLIP_TTL_MS
+        ? this.sql.exec<Row>("UPDATE clips SET data = NULL, size = 0 WHERE size > ? RETURNING *", BIG_CLIP_BYTES).toArray()
+        : [];
     if (emptied.length) {
       this.sql.exec("DELETE FROM chunks WHERE clip IN (SELECT id FROM clips WHERE size = 0)");
       for (const r of emptied) this.broadcastRaw(clipFrame(r));

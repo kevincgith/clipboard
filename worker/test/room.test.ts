@@ -4,7 +4,7 @@ import { joinFrame, MAX_FILE_BYTES, MAX_INLINE_BYTES, parseClipFrame, parseEditF
 import { isAllowedOrigin, roomId } from "../src/index";
 import { HELD_BACK_BYTES, MAX_BYTES_PER_ADDRESS, MAX_ROOMS_PER_ADDRESS, MAX_TOTAL_BYTES, NEW_ROOM_MS } from "../src/budget";
 import { BIG_CLIP_BYTES, CLIP_TTL_MS, MAX_CLIPS, MAX_INLINE_ROOM_BYTES, ROOM_OVERHEAD, ROOM_TTL_MS, upgrade } from "../src/room";
-import { age, BASE, budgetOf, chunkRows, connect, createRoom, download, exists, held, META, type Msg, NAME_MAC, NAME_PHONE, newId, ORIGIN, pattern, until } from "./helpers";
+import { age, BASE, budgetOf, chunkRows, connect, createRoom, download, exists, held, inRoom, META, type Msg, NAME_MAC, NAME_PHONE, newId, ORIGIN, pattern, until } from "./helpers";
 
 const refusal = (frame: ArrayBuffer) => {
   try {
@@ -428,7 +428,10 @@ describe("a room", () => {
     expect(await a.next("error", (m) => (m as { for?: string }).for === "edit")).toMatchObject({ id: 42 });
   });
 
-  it("empties a big file a week after it's posted, leaving a note; keeps small clips", async () => {
+  // (A clip is sent back before the room is marked as used for it: wait for that.)
+  const usedSince = (id: string, at: number) => until(() => inRoom(id, (room) => room.meta!.used), (used) => used >= at);
+
+  it("empties a big file once the room has gone a week unused, leaving a note; keeps small clips", async () => {
     const id = await createRoom();
     const a = await connect(id);
     await a.synced();
@@ -438,10 +441,12 @@ describe("a room", () => {
     await a.next("clip");
     a.clip(pattern(BIG_CLIP_BYTES + 1), { inline: false }); // a big file
     const big = (await a.next("clip")).clip!;
+    await usedSince(id, big.at);
     const stub = env.ROOMS.getByName(id);
+    const sizes = () => inRoom(id, (_, state) => state.storage.sql.exec<{ size: number }>("SELECT size FROM clips ORDER BY id").toArray().map((r) => r.size));
     await age(id, CLIP_TTL_MS - 60_000);
     await runDurableObjectAlarm(stub);
-    expect((await (await connect(id)).synced()).map((m) => m.clip!.size)).toEqual([100, 3000, BIG_CLIP_BYTES + 1]);
+    expect(await sizes()).toEqual([100, 3000, BIG_CLIP_BYTES + 1]);
     await age(id, 120_000);
     await runDurableObjectAlarm(stub);
     // Everyone is told: the clip stays, its meta (its name) too, with nothing in it.
@@ -455,6 +460,35 @@ describe("a room", () => {
     await age(id, CLIP_TTL_MS * 3);
     await runDurableObjectAlarm(stub);
     expect(await (await connect(id)).synced()).toHaveLength(3);
+  });
+
+  it("starts a big file's week again each time the room is used", async () => {
+    const id = await createRoom();
+    const a = await connect(id);
+    await a.synced();
+    a.clip(pattern(BIG_CLIP_BYTES + 1), { inline: false });
+    const big = (await a.next("clip")).clip!;
+    await usedSince(id, big.at);
+    const stub = env.ROOMS.getByName(id);
+    const size = () => inRoom(id, (_, state) => state.storage.sql.exec<{ size: number }>("SELECT size FROM clips WHERE id = ?", big.id).one().size);
+    // Six days on, the room is opened: the week starts again...
+    await age(id, CLIP_TTL_MS - 24 * 3600_000);
+    await (await connect(id)).synced();
+    await age(id, 2 * 24 * 3600_000); // (eight days after it was sent)
+    await runDurableObjectAlarm(stub);
+    expect(await size()).toBe(BIG_CLIP_BYTES + 1);
+    // ...and sending to it does too.
+    await age(id, CLIP_TTL_MS - 24 * 3600_000);
+    a.clip(pattern(100));
+    await usedSince(id, (await a.next("clip")).clip!.at);
+    await age(id, 2 * 24 * 3600_000);
+    await runDurableObjectAlarm(stub);
+    expect(await size()).toBe(BIG_CLIP_BYTES + 1);
+    // A week with nobody opening it or sending to it: its body goes.
+    await age(id, CLIP_TTL_MS);
+    await runDurableObjectAlarm(stub);
+    expect(await size()).toBe(0);
+    expect((await download(id, big.id)).status).toBe(404);
   });
 
   it("removes a room and everything in it 30 days after it was last used, but not while it's open", async () => {

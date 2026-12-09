@@ -60,7 +60,7 @@ test("nothing readable reaches the server: texts, titles, files, names, the room
   await expect(a.page.locator("#devices .chip:not(.me)")).toHaveText([typed.deviceRename]);
 
   // Downloaded on the other device (the file comes back from the server).
-  const [dl] = await Promise.all([a.page.waitForEvent("download"), card(a.page, typed.renamed).getByRole("button", { name: "Download" }).click()]);
+  const [dl] = await Promise.all([a.page.waitForEvent("download"), card(a.page, typed.renamed).getByRole("button", { name: "Save", exact: true }).click()]);
   expect(dl.suggestedFilename()).toBe(typed.renamed);
   // A device joining later is sent it all again.
   const c = await Device.open(browser, { name: "Privacy Late Tablet" });

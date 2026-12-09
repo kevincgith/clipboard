@@ -47,7 +47,7 @@ test("Download saves a file under its own name, decrypted on the device", async 
   await settled(a.page);
   const c = card(b.page, "random-data.bin");
   await expect(c).toContainText("48 KB · BIN file");
-  const got = await download(b.page, () => c.getByRole("button", { name: "Download" }).click());
+  const got = await download(b.page, () => c.getByRole("button", { name: "Save", exact: true }).click());
   expect(got.name).toBe("random-data.bin");
   expect(got.bytes.equals(bytes)).toBe(true);
   // A file that isn't a PDF has no View.
@@ -136,7 +136,7 @@ test("a file is renamed with Rename, keeping its extension", async () => {
   await name.press("Enter");
   for (const page of [a.page, b.page]) await expect(card(page, "final-report.txt")).toBeVisible();
   await expect(card(a.page, "draft-report.txt")).toHaveCount(0);
-  const got = await download(a.page, () => card(a.page, "final-report.txt").getByRole("button", { name: "Download" }).click());
+  const got = await download(a.page, () => card(a.page, "final-report.txt").getByRole("button", { name: "Save", exact: true }).click());
   expect(got.name).toBe("final-report.txt");
   expect(got.bytes.equals(body)).toBe(true);
 });

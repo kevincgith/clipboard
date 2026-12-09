@@ -275,15 +275,18 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   @media (hover: hover) { button.chip:hover { background: var(--border); } }
   /* (input[type=text] here: as specific as the base box style above, so it wins by coming later.) */
   input[type=text].chipinput { width: 11rem; max-width: 100%; height: 28px; padding: 0 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; }
-  .nameprompt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; padding: 8px 10px 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); font-size: var(--fs-sm); }
-  .nameprompt span { flex: 1 1 12rem; }
+  /* What others see this device as (wrapping if it must), then Rename and Keep. */
+  .nameprompt { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 4px 6px 4px 12px; border-radius: var(--r-md); background: var(--accent-soft); font-size: var(--fs-sm); }
+  .nameprompt span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .nameprompt .link { flex: none; font-weight: 600; }
+  .nameprompt .ghost { flex: none; }
   /* Filtering and ordering the clips: one chip per sender, in their colour. */
   .filters { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; }
   .senders { display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .senders::-webkit-scrollbar { display: none; }
   .fchip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
   .fchip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--who, var(--faint)); }
-  .fchip .n { color: var(--faint); font-weight: 500; }
+  .fchip .n { color: var(--muted); font-weight: 500; }
   .fchip.kindchip { --who: var(--accent); }
   .fchip.kindchip svg.i { width: 14px; height: 14px; color: var(--muted); }
   .filters .gap { flex: none; width: 1px; align-self: stretch; margin: 4px 2px; background: var(--border); }
@@ -305,6 +308,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .composer textarea { display: block; min-height: 5.2em; max-height: 16em; height: auto; padding: 11px 12px; resize: none; line-height: 1.45; overflow-y: auto; }
   .composer .bar { display: flex; align-items: center; gap: 4px; margin-top: 10px; }
   .composer .bar .icon { width: auto; padding: 0 10px; gap: 6px; font-size: var(--fs-sm); font-weight: 600; }
+  .composer .bar #pasteBtn.btn { order: 10; margin-left: auto; }
   .composer .bar .hint { margin-right: 8px; font-size: var(--fs-xs); color: var(--faint); }
   .composer .bar .icon[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
   .composer textarea.secret { -webkit-text-security: disc; }
@@ -315,7 +319,17 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   @media (max-width: 360px) { .top { gap: 4px; } .brand { gap: 7px; font-size: var(--fs-md); } .brand img { width: 26px; height: 26px; } .top .pill { padding: 0 9px; } }
   @media (max-width: 360px) { .composer .bar .icon { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
   /* A phone: Secret is its icon alone (lit while it's on), so Send fits. */
-  @media (max-width: 480px) { .composer .bar #secretBtn { width: var(--h-sm); padding: 0; gap: 0; font-size: 0; } }
+  /* A phone: the row has room for Paste, Attach and Send only, so Secret and
+     a "+ Title" (the title box, once it's wanted) go on a line above. */
+  .composer .opts { display: none; }
+  @media (max-width: 480px) {
+    .composer .opts { display: flex; gap: 6px; margin-bottom: 8px; }
+    .composer .opts > * { display: inline-flex; align-items: center; gap: 5px; width: auto; height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--r-pill); background: none; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+    .composer .opts svg.i { width: 14px; height: 14px; }
+    .composer .opts [aria-pressed=true] { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+    .composer:not(.titled) .titlein { display: none; }
+    .composer.titled #titleShow { display: none; }
+  }
   /* A phone: how full the room is, without "of 500 MB" (the bar shows it),
      so it fits beside the lock. */
   @media (max-width: 440px) { .usage .of { display: none; } }
@@ -330,10 +344,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .listhead #exportBtn.busy { width: auto; gap: 6px; padding: 0 10px; font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
 
   .clips { display: flex; flex-direction: column; gap: 10px; }
-  .clip { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 10px 10px 12px 14px; border: 1px solid transparent; transition: border-color .8s, background-color .8s; }
+  .clip { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 10px 10px 10px 14px; /* (the grid's cards: the same insets, so the corners match) */ border: 1px solid transparent; transition: border-color .8s, background-color .8s; }
   .clip.new { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 60%, var(--card)); transition: none; animation: enter .3s ease-out; }
   @keyframes enter { from { opacity: 0; transform: translateY(-6px); } }
-  .clip.pending { opacity: .65; }
+  .clip.pending > :not(.sendbar) { opacity: .65; }
+  /* A picture or file on its way: how much has gone, along its card's foot. */
+  .clip .sendbar { height: 4px; margin: 10px 0 2px; border-radius: var(--r-pill); background: var(--border); overflow: hidden; }
+  .clip .sendbar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .25s linear; }
+  .grid .clip .sendbar { position: absolute; left: 14px; right: 10px; bottom: 27px; margin: 0; }
   .clip .meta { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); margin: 2px 4px 8px 0; }
   .clip .meta svg.i { width: 14px; height: 14px; }
   .clip .meta b { color: var(--text); font-weight: 600; }
@@ -362,8 +380,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
      (.open: the whole clip, across the row). */
   .clips.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; } /* dense: the cards after an open one fill the row it left */
   @media (min-width: 600px) { .clips.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 6px 10px 54px 12px; }
-  .grid .clip .meta { align-items: flex-start; min-height: 0; margin: 4px 0 6px; min-width: 0; }
+  /* A wide screen, in a room laid out as a grid: more of it, four across. */
+  @media (min-width: 1100px) {
+    body:has(#room:not([hidden]) .clips.grid) main { max-width: 960px; }
+    .clips.grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 10px 10px 54px 14px; }
+  .grid .clip .meta { align-items: flex-start; min-height: 0; min-width: 0; }
   /* A long title gives way ("…"), never who sent it. */
   .grid .clip .meta .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grid .clip .acts { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: 0; }
@@ -377,7 +400,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   /* A phone's card is narrower than that, but Copy's label still fits beside
      two other buttons (not three, and not while it says "Copied"). */
   @container (min-width: 140px) and (max-width: 190px) {
-    .grid .clip .acts:not(:has(> :nth-child(4))) .cp:not(.done) { padding: 0 8px; gap: 5px; font-size: var(--fs-sm); }
+    .grid .clip .acts:not(:has(> :nth-child(4))) :is(.cp:not(.done), .dl:not(:disabled)) { padding: 0 8px; gap: 5px; font-size: var(--fs-sm); }
   }
   /* Up to four buttons along a card's foot: a little narrower, so they fit
      on a phone; "edited" only in the list (and on an opened card). */
@@ -419,7 +442,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   /* Opened: its bar (size, buttons, Show less) stays at the bottom of the
      screen while the card is longer than it. */
   .grid .clip.open { padding-bottom: 0; }
-  .grid .clip.open .bottom { position: sticky; bottom: 0; z-index: 1; margin: 8px -10px 0 -12px; padding: 8px 10px 10px 12px; background: var(--card); border-top: 1px solid var(--border); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+  .grid .clip.open .bottom { position: sticky; bottom: 0; z-index: 1; margin: 8px -10px 0 -14px; padding: 8px 10px 10px 14px; background: var(--card); border-top: 1px solid var(--border); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
   .grid .clip.open .acts { position: static; }
   .clip .less { display: none; }
   .grid .clip.open .bottom .less { display: inline-flex; flex: none; gap: 4px; padding: 0 10px 0 6px; }
@@ -454,7 +477,17 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   dialog .row { justify-content: flex-end; }
   dialog.help { width: 100%; }
   dialog.help h2 { font-size: var(--fs-lg); letter-spacing: -.01em; margin: 0 0 16px; }
-  .sharerooms { margin: -6px 0 16px; }
+  /* What was shared (a picture's thumbnail, the text's first line), then
+     each room as a button: the last one used first, as the main one. */
+  .sharewhat { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 10px 12px; border-radius: var(--r-md); background: var(--bg); color: var(--muted); font-size: var(--fs-sm); }
+  .sharewhat img { flex: none; width: 48px; height: 48px; object-fit: cover; border-radius: 8px; }
+  .sharewhat .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .sharewhat .grow b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sharerooms { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .sharerooms button { width: 100%; height: auto; min-height: 52px; padding: 8px 14px; justify-content: flex-start; text-align: left; }
+  .sharerooms button .rname { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .sharerooms button .rname b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sharerooms button .sub { font-size: var(--fs-xs); font-weight: 500; opacity: .8; }
   .more-help { margin: -8px 0 18px; font-size: var(--fs-sm); }
   /* Editing on the card: its fields in place of what they change. */
   .clip .editor { display: grid; gap: 8px; margin: 2px 4px 0 0; }
@@ -471,7 +504,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .meta .mtext { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
   .clip .meta .mname { overflow-wrap: anywhere; color: var(--text); }
   .clip .meta .kind { color: var(--faint); font-weight: 500; }
-  .clip .meta .mtop { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .clip .meta .mtop { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 19px; } /* (each line as tall as the sender's tag, on it or not: the grid and the list line up) */
   .clip .meta .mtop .mname { flex: 1; min-width: 0; }
   .clip .meta .sender { display: flex; align-items: center; gap: 5px; align-self: flex-start; flex: 0 1 auto; max-width: 55%; min-width: 0; margin-left: auto; white-space: nowrap; color: var(--muted); }
   /* Who sent it, in their colour: a small tinted tag, like the device chips. */
@@ -479,6 +512,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .meta .sender svg.i { flex: none; }
   .clip .meta .sender b { overflow: hidden; text-overflow: ellipsis; }
   .clip .meta .mtime { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clip .meta .mrow2 { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 19px; }
+  .clip .meta .mrow2 .mtime { flex: 0 1 auto; min-width: 0; }
+  .clip .meta .mrow2 .sender { align-self: center; }
+  /* A narrow grid card: the time of day gives way to who sent it. */
+  @container (max-width: 190px) { .grid .clip .meta .mtime :is(.stamp, .sep:not(.lead):not(.ed)) { display: none; } }
   .clip .meta .mtime .lead { display: none; }
   .clip .meta .sep { margin: 0 4px; }
   .clip .meta .ctitle { font-weight: 600; }
@@ -502,6 +540,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .body.secret:not(.revealed) > :not(.mask):not(.reveal), .clip .body.secret.revealed > .mask { display: none; }
   .clip .txt.mask { font: 600 var(--fs-md)/1.4 var(--mono); letter-spacing: .2em; color: var(--muted); }
   .clip .reveal { margin-top: 6px; font-size: var(--fs-sm); }
+  /* A finger: small controls get a 44 px target around them, unseen. */
+  @media (pointer: coarse) {
+    .clip .meta .pinmark, .clip .reveal, .clip .more, .nameprompt .link { position: relative; }
+    .clip .meta .pinmark::before, .clip .reveal::before, .clip .more::before, .nameprompt .link::before { content: ""; position: absolute; inset: 50% auto auto 50%; width: max(100%, 44px); height: 44px; transform: translate(-50%, -50%); }
+  }
   .clip .editor .flags { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-sm); }
   .clip .editor .check { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding-right: 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .clip .editor .check input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
@@ -620,8 +663,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       <!-- Once, while this device has the name guessed for it: say so. -->
       <div class="nameprompt" id="namePrompt" hidden>
         <span id="namePromptText"></span>
+        <button class="link" id="nameChange" type="button">Rename</button>
         <button class="ghost small" id="nameKeep" type="button">Keep</button>
-        <button class="btn small" id="nameChange" type="button">Rename</button>
       </div>
       <div class="invite" id="invite" hidden>
         <div class="grow">
@@ -637,6 +680,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     </div>
 
     <div class="card composer" id="composer">
+      <!-- On a phone: a title on demand, and Secret with its name, above the box. -->
+      <div class="opts" id="opts"><button class="opt" id="titleShow" type="button" title="Give what you send next a title">+ Title</button></div>
       <input type="text" id="titleInput" class="titlein" maxlength="100" autocomplete="off" placeholder="Title (optional)" aria-label="Title for what you send next (optional)">
       <textarea id="text" rows="3" placeholder="Type or paste here" aria-label="Text to send" spellcheck="false"></textarea>
       <div class="bar">
@@ -674,7 +719,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
     <footer class="note">
       <!-- The short of it; the rest is in the privacy dialog. -->
-      <p>Anyone with the room code can see and delete what's here. A room goes 30 days after it was last used, and files over 5 MB after 7 days. <button class="link" id="noteSecurity" type="button">More about privacy</button></p>
+      <p>Anyone with the room code can see and delete what's here. A room goes 30 days after it was last used, and its files over 5 MB after 7 days unused. <button class="link" id="noteSecurity" type="button">More about privacy</button></p>
+      <p><button class="danger small" id="deleteRoom" type="button" title="Delete every clip, for everyone, and take the room off this device's list">Delete room</button></p>
     </footer>
   </section>
 
@@ -703,9 +749,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 <!-- Shared from another app (Android, installed): which room it goes to. -->
 <dialog id="sharePick" class="help" aria-labelledby="shareTitle">
   <h2 id="shareTitle" tabindex="-1" autofocus>Send to which room?</h2>
-  <p class="muted" id="shareWhat"></p>
-  <ul class="recent sharerooms" id="shareRooms"></ul>
-  <div class="row"><button class="ghost" id="shareCancel" type="button">Cancel</button><button class="btn" id="shareNew" type="button">New room</button></div>
+  <div class="sharewhat" id="shareWhat"></div>
+  <ul class="sharerooms" id="shareRooms"></ul>
+  <div class="row"><button class="ghost" id="shareCancel" type="button">Cancel</button><button class="ghost" id="shareNew" type="button">New room</button></div>
 </dialog>
 <!-- Security: what's encrypted, how, what the server sees, and the limits. -->
 <dialog id="security" class="help security" aria-labelledby="securityTitle">
@@ -750,7 +796,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
   <h3>How long things are kept</h3>
   <ul>
-    <li>Text, pictures and files up to 5 MB stay as long as the room. Files over 5 MB are deleted 7 days after they're sent, to free up space; a note with the file's name stays in their place.</li>
+    <li>Text, pictures and files up to 5 MB stay as long as the room. Files over 5 MB are deleted once the room has gone 7 days without being opened or sent to (each use starts the 7 days again), to free up space; a note with the file's name stays in their place.</li>
     <li>A room holds up to 500 MB; past that, its oldest clips go first.</li>
     <li>Delete and Clear all remove clips from the server straight away, for everyone.</li>
     <li>A room, and everything still in it, is removed 30 days after it was last opened or added to. There are no accounts.</li>
@@ -803,7 +849,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", MINE_KEY = "clipboard.mine.", VIEW_KEY = "clipboard.view",
     DEVICE_KEY = "clipboard.device", AS_KEY = "clipboard.as.";
   const THEME_KEY = "clipboard.theme"; // also read by the script in <head>
-  const PING_FRAME = '{"t":"ping"}', PING_MS = 25000, QUIET_MS = 60000;
+  const PING_FRAME = '{"t":"ping"}', PING_MS = 25000, QUIET_MS = 60000, OPEN_MS = 15000;
   const FULL_RETRY_MS = 15000, BUSY_RETRY_MS = 60000, LOOKUP_MS = 4000;
   // What the server takes (worker/src/model.ts).
   const MAX_TEXT_BYTES = 256 * 1024, MAX_PICTURE_BYTES = 1000000, MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -834,7 +880,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     back: '<path d="M15 5l-7 7 7 7"/>',
     next: '<path d="M9 5l7 7-7 7"/>',
     less: '<path d="M6 15l6-6 6 6"/>',
-    view: '<path d="M2.5 12S6 5.5 12 5.5s9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
@@ -961,9 +1006,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   const KDF_SALT = te.encode("app.kevinlhc.com/clipboard v1"), KDF_ROUNDS = 600000;
   const SEAL_OVERHEAD = 28; // AES-GCM: a 12-byte IV and a 16-byte tag
   const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
-  const keyCache = new Map(); // code -> {key, id}, for this visit
-  async function roomKeys(code) {
-    if (keyCache.has(code)) return keyCache.get(code);
+  const keyCache = new Map(); // code -> its keys ({key, id}, once made), for this visit
+  // (One making per code: asked again while it's being made, the same one.)
+  function roomKeys(code) {
+    if (!keyCache.has(code)) keyCache.set(code, makeKeys(code).catch(e => { keyCache.delete(code); throw e; }));
+    return keyCache.get(code);
+  }
+  async function makeKeys(code) {
     const pass = await crypto.subtle.importKey("raw", te.encode(code), "PBKDF2", false, ["deriveBits"]);
     const secret = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: KDF_SALT, iterations: KDF_ROUNDS, hash: "SHA-256" }, pass, 256);
     const hk = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey", "deriveBits"]);
@@ -972,7 +1021,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       key: await crypto.subtle.deriveKey(hkdf("clipboard key"), hk, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
       id: hex(await crypto.subtle.deriveBits(hkdf("clipboard room id"), hk, 128)),
     };
-    keyCache.set(code, keys);
     return keys;
   }
   // A random IV, then the ciphertext and tag. What it's sealed with as
@@ -1091,7 +1139,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       return { ...base, kind: "image", mime: meta.mime, name: meta.name ? cleanFileName(meta.name) : "", w: dim(meta.w), h: dim(meta.h), size: bytes.byteLength, blob, url: URL.createObjectURL(blob),
         original, osize: original && Number.isSafeInteger(meta.osize) ? meta.osize : 0 };
     }
-    // `expired`: a big file whose body the room deleted after 7 days.
+    // `expired`: a big file whose body the room deleted after 7 days unused.
     return { ...base, kind: "file", name: cleanFileName(meta.name), mime: typeof meta.mime === "string" ? meta.mime.slice(0, 100) : "", size: Math.max(0, c.size - SEAL_OVERHEAD),
       original: meta.original === true, expired: c.size === 0 };
   }
@@ -1267,7 +1315,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (room && room.code === code) return;
     if (room) closeRoom();
     const mine = store.get(MINE_KEY + code, []), as = store.get(AS_KEY + code, null);
-    const r = room = { code, title: recentRooms().find(x => x.code === code)?.name || "", key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
+    toastEl.classList.remove("show"); // (one about the code just typed: done with)
+    // `known`: in this device's list before now. If the room turns out not
+    // to exist, a known one was removed; an unknown one is most likely a typo.
+    const known = recentRooms().some(x => x.code === code);
+    const r = room = { code, known, title: recentRooms().find(x => x.code === code)?.name || "", key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
       mine: new Set(Array.isArray(mine) ? mine : []), as: as && typeof as.base === "string" && typeof as.name === "string" ? { base: as.base, name: cleanName(as.name) } : null, peers: [], clips: new Map(), syncing: null, outbox: new Map(), queued: new Set(), jobs: 0, sentFiles: new Map(),
       inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0, bytes: null };
     rememberRoom(code);
@@ -1275,6 +1327,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     clipsEl.replaceChildren();
     textEl.value = "";
     $("titleInput").value = "";
+    $("composer").classList.remove("titled");
     sizeText();
     render();
     // Turning the code into the key takes a moment (on purpose: it's what
@@ -1309,7 +1362,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     r.ws = ws;
     r.status = r.clips.size || r.me ? "reconnecting" : "connecting";
     let opened = false;
+    // A line that never opens (a captive portal, a network that swallows it)
+    // is given up on, and tried again, rather than left "Connecting".
+    const opening = setTimeout(() => { if (!opened) drop(r, ws); }, OPEN_MS);
     ws.onopen = () => {
+      clearTimeout(opening);
       if (r.ws !== ws) return;
       opened = true;
       r.retry = 0;
@@ -1330,6 +1387,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     ws.onmessage = e => {
       if (r.ws !== ws) return;
       r.heard = Date.now();
+      ws.givenHeard = ws.given || 0;
+      if (ws.probed) { ws.probed = 0; render(); }
       const data = e.data;
       r.queue = r.queue.then(() => receive(r, ws, data)).catch(err => console.warn(err));
     };
@@ -1474,6 +1533,39 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (room === r) render();
     retry(r);
   }
+  // A line that dies without closing (no signal, a tunnel) would otherwise
+  // say Live until the next ping goes unanswered, a minute or more. So
+  // while a clip is on its way, the room should be heard from within a few
+  // seconds, plus the time the bytes given since could take at a slow
+  // 256 kbps. If it isn't, it's asked (a ping, and the pill says
+  // Checking); no answer to that and the line is dropped and opened again,
+  // and the clip goes again. (Each such drop allows a slower line next time,
+  // so a really slow one isn't dropped over and over.)
+  const PROBE_MS = 4000, SLOW_BYTES_PER_S = 32 * 1024;
+  function watchLine(r, ws) {
+    if (ws.watch) return;
+    ws.watch = setInterval(() => {
+      const waiting = [...r.outbox.values()].some(op => op.on === ws);
+      if (r.ws !== ws || ws.readyState !== WebSocket.OPEN || !waiting) {
+        clearInterval(ws.watch);
+        ws.watch = null;
+        if (ws.probed) { ws.probed = 0; if (room === r) render(); }
+        return;
+      }
+      const backlog = (ws.given || 0) - (ws.givenHeard || 0);
+      if (Date.now() - r.heard < PROBE_MS + (backlog / SLOW_BYTES_PER_S) * 1000 * (r.slow || 1)) return;
+      if (!ws.probed) {
+        ws.probed = Date.now();
+        try { ws.send(PING_FRAME); } catch {}
+        return render();
+      }
+      if (Date.now() - ws.probed > PROBE_MS) {
+        r.slow = Math.min(16, (r.slow || 1) * 2);
+        drop(r, ws);
+      }
+    }, 1000);
+  }
+  window.addEventListener("offline", () => { if (room?.ws) drop(room, room.ws); }); // (back: "online", below)
   // Give up on a line that has stopped answering without waiting for it to
   // close, which a dead one can take a long time to do.
   function drop(r, ws) {
@@ -1510,6 +1602,24 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
   // What goes over the line for `op`: a clip's sealed binary message, or JSON.
   const wire = op => op.frame || JSON.stringify(op);
+  // Write `op` to `ws`, counting the bytes each socket has been given, so a
+  // clip can tell how much of it has gone: what's been given, less what's
+  // still waiting (bufferedAmount), less what was given before it.
+  function put(ws, op) {
+    const w = wire(op);
+    ws.send(w);
+    const n = typeof w === "string" ? te.encode(w).length : w.byteLength;
+    ws.given = (ws.given || 0) + n;
+    if (op.nonce) Object.assign(op, { on: ws, end: ws.given, len: n });
+  }
+  // How much of a clip on its way has gone, 0 to 1; null if it's waiting
+  // (not on the line, or the line it went on has dropped).
+  function sentShare(op) {
+    const r = room, ws = op.on;
+    if (!r || !ws || ws !== r.ws || !isLive(r)) return null;
+    const gone = ws.given - ws.bufferedAmount - (op.end - op.len);
+    return Math.min(1, Math.max(0, gone / op.len));
+  }
   // Send to the room. A clip (with a nonce) waits in the outbox until the
   // server sends it back, and goes again after a reconnect; anything else is
   // sent only if the line is up (`quiet`: say nothing if it isn't).
@@ -1517,8 +1627,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const r = room;
     if (!r) return false;
     if (op.nonce) r.outbox.set(op.nonce, op);
+    if (op.nonce && !store.get(NAME_KEY, "")) setMyName(myName()); // (sending: the name it was shown as is kept)
     const up = r.ws && r.ws.readyState === WebSocket.OPEN && r.status === "live";
-    if (up) { try { r.ws.send(wire(op)); } catch {} }
+    if (up) { try { put(r.ws, op); } catch {} if (op.nonce) watchLine(r, r.ws); }
     else if (!op.nonce && !quiet) toast("Not connected. Reconnecting...");
     if (op.nonce) render();
     return up || !!op.nonce;
@@ -1565,7 +1676,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     for (const op of [...r.outbox.values()]) {
       await pace(r);
       if (r.ws !== ws || !isLive(r)) return;
-      if (r.outbox.has(op.nonce)) { try { ws.send(wire(op)); } catch {} }
+      if (r.outbox.has(op.nonce)) { try { put(ws, op); } catch {} watchLine(r, ws); }
     }
   }
   function enqueue(make) {
@@ -1708,21 +1819,45 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     for (const f of files) sendAny(f, title);
     if (files.length > 1) toast(`Sending ${files.length} files`);
   }
-  // How far a file still on its way has got.
+  // How far a picture or file still on its way has got: in words, and on
+  // the bar along its card. What's left this device (sentShare) fills it to
+  // 90%: the system takes a lot at once and sends it on from there, so the
+  // rest creeps on until the room says it has the clip.
+  function advance(op) {
+    const share = sentShare(op);
+    if (share === null) return;
+    const shown = op.shown || 0;
+    op.shown = share < 1 ? Math.max(shown, 90 * share) : shown + (99 - Math.max(shown, 90)) * 0.06 + (shown < 90 ? 90 - shown : 0);
+  }
   function sendingText(op) {
-    const r = room;
-    if (!r || !r.ws || r.status !== "live") return "waiting to send";
-    const left = r.ws.bufferedAmount;
-    return left > 0 ? `sending ${Math.round(100 * Math.min(1, Math.max(0, 1 - left / op.size)))}%` : "saving...";
+    return !op || sentShare(op) === null ? "waiting to send" : `sending ${Math.floor(op.shown || 0)}%`;
+  }
+  const hasBar = c => c.kind === "file" || c.kind === "image";
+  function sendBar(op) {
+    const bar = el("div", "sendbar");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-label", "Sending");
+    bar.append(el("i"));
+    showSent(bar, op);
+    return bar;
+  }
+  function showSent(bar, op) {
+    const pct = Math.floor(op?.shown || 0);
+    bar.firstChild.style.width = pct + "%";
+    bar.setAttribute("aria-valuenow", String(pct));
   }
   setInterval(() => {
     if (!room) return;
     for (const op of room.outbox.values()) {
-      if (op.preview?.kind !== "file") continue;
-      const w = clipEls.get("p" + op.nonce)?.querySelector(".when");
+      if (!op.preview || !hasBar(op.preview)) continue;
+      const card = clipEls.get("p" + op.nonce);
+      if (!card) continue;
+      advance(op);
+      const w = card.querySelector(".when"), bar = card.querySelector(".sendbar");
       if (w) w.textContent = sendingText(op);
+      if (bar) showSent(bar, op);
     }
-  }, 300);
+  }, 250);
 
   const blobBytes = async blob => new Uint8Array(await blob.arrayBuffer());
   const canvasBlob = (canvas, type, q) => new Promise(resolve => canvas.toBlob(resolve, type, q));
@@ -1795,22 +1930,31 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (!r) return;
     if (last && last.text === text && stillThere(r, last.nonce)) return toast("That's already in the room.");
     const title = titleEl.value, n = sendText(text, title);
-    if (n === "long") { if (await sendLongText(text, title) && titleEl.value === title) titleEl.value = ""; return; }
-    if (n) { titleEl.value = ""; r.lastPasted = { text, nonce: n }; sentToast(); }
+    if (n === "long") { if (await sendLongText(text, title) && titleEl.value === title) clearTitle(); return; }
+    if (n) { clearTitle(); r.lastPasted = { text, nonce: n }; sentToast(); }
   }
   // The text box grows with what's in it (up to its max-height).
+  // On a phone, while the box is empty, Paste (one tap: what's on the
+  // clipboard goes) is the big button where Send is; typing brings Send back.
+  const phoneWide = matchMedia("(max-width: 480px)");
   function sizeText() {
     textEl.style.height = "auto";
     textEl.style.height = textEl.scrollHeight + 2 + "px";
-    $("sendBtn").disabled = !textEl.value.trim();
+    const empty = !textEl.value.trim(), paste = $("pasteBtn");
+    $("sendBtn").disabled = empty;
+    const pasteFirst = empty && phoneWide.matches && !paste.hidden;
+    paste.classList.toggle("btn", pasteFirst);
+    paste.classList.toggle("icon", !pasteFirst);
+    $("sendBtn").hidden = pasteFirst;
   }
+  phoneWide.addEventListener("change", sizeText);
   textEl.addEventListener("input", sizeText);
   $("sendBtn").onclick = async () => {
     const text = textEl.value, title = titleEl.value;
     let sent = sendText(text, title);
     if (sent === "long") sent = await sendLongText(text, title);
     // (Only what was sent is cleared: not anything typed while it asked.)
-    if (sent && textEl.value === text) { textEl.value = ""; if (titleEl.value === title) titleEl.value = ""; sizeText(); if (hasKeyboard) textEl.focus(); }
+    if (sent && textEl.value === text) { textEl.value = ""; if (titleEl.value === title) clearTitle(); sizeText(); if (hasKeyboard) textEl.focus(); }
   };
   textEl.addEventListener("keydown", e => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("sendBtn").click(); }
@@ -1819,7 +1963,20 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // device (typed, pasted, attached or dropped), then it's cleared. Enter
   // moves on to the text; ⌘/Ctrl Enter sends.
   const titleEl = $("titleInput");
-  const takeTitle = () => { const t = titleEl.value; titleEl.value = ""; return t; };
+  // The title box, cleared once what it named is sent. On a phone it folds
+  // away again (behind "+ Title") unless it's being typed in.
+  function clearTitle() {
+    titleEl.value = "";
+    if (document.activeElement !== titleEl) $("composer").classList.remove("titled");
+  }
+  const takeTitle = () => { const t = titleEl.value; clearTitle(); return t; };
+  $("titleShow").onclick = () => { $("composer").classList.add("titled"); titleEl.focus(); };
+  titleEl.addEventListener("blur", () => { if (!titleEl.value) $("composer").classList.remove("titled"); });
+  // Secret: in the row on a computer; on a phone, on the line above the box.
+  const narrow = matchMedia("(max-width: 480px)");
+  const placeSecret = () => narrow.matches ? $("opts").append($("secretBtn")) : $("composer").querySelector(".bar .grow").before($("secretBtn"));
+  narrow.addEventListener("change", placeSecret);
+  placeSecret();
   titleEl.addEventListener("keydown", e => {
     if (e.key !== "Enter") return;
     e.preventDefault();
@@ -1848,6 +2005,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // Read the clipboard (the browser may ask first) and send what's on it.
   const canReadClipboard = !!(navigator.clipboard && (navigator.clipboard.read || navigator.clipboard.readText));
   $("pasteBtn").hidden = !canReadClipboard;
+  sizeText();
   $("pasteBtn").onclick = async () => {
     try {
       if (navigator.clipboard.read) {
@@ -1901,7 +2059,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       if (res.status !== 429 || !wait || tries >= 5) break;
       await wait(Number(res.headers.get("Retry-After")) || 60);
     }
-    if (res.status === 404) throw new Error("That file is gone: it was deleted, or (over 5 MB) it's over 7 days old.");
+    if (res.status === 404) throw new Error("That file is gone: it was deleted, or (over 5 MB) the room went 7 days unused.");
     if (res.status === 429) throw new Error("Too many downloads at once. Wait a minute and try again.");
     if (!res.ok || !res.body) throw new Error("Couldn't download it. Try again.");
     const reader = res.body.getReader(), parts = [];
@@ -2043,7 +2201,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       }
       for (const c of files) {
         if (room !== r) return;
-        if (c.expired) { missing.push(`${c.name} (deleted after 7 days)`); progress(++done); continue; }
+        if (c.expired) { missing.push(`${c.name} (deleted after 7 days unused)`); progress(++done); continue; }
         try { entries.push({ name: unique(c.name), bytes: await fetchFile(r, c, undefined, wait), at: c.at }); }
         catch (e) { missing.push(`${c.name} (${e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "couldn't be downloaded"})`); }
         progress(++done);
@@ -2353,6 +2511,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // bottom its size and its buttons.
   function clipEl(c, pending) {
     const card = clipCard(c, pending), acts = card.querySelector(".acts"), foot = card.querySelector(":scope > .foot");
+    if (pending && hasBar(c)) card.append(sendBar(c.op));
     const bottom = el("div", "bottom"), less = card.querySelector(":scope > .less");
     if (less) bottom.append(less);
     if (foot) bottom.append(foot);
@@ -2369,15 +2528,15 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const mine = pending || isMine(room, c);
     const who = mine ? "You" : c.by;
     const name = el("span", "mname"), time = el("span", "mtime");
-    if (c.title) {
-      const t = el("b", "ctitle", c.title);
-      t.title = c.title;
+    if (c.title || c.kind === "file") { // (a file without a title: its name, here once)
+      const t = el("b", "ctitle", c.title || c.name);
+      t.title = c.title || c.name;
       name.append(t);
     } else name.append(el("span", "kind", c.kind === "image" ? "Picture" : c.kind === "file" ? "File" : c.secret ? "Secret" : httpUrl(c.text || "") ? "Link" : "Text"));
     const sender = el("span", "sender");
     sender.append(icon(deviceIcon(pending ? roomAs(room) : c.by)), el("b", "", who));
     sender.title = mine ? "Sent from this device" : `Sent from ${c.by}`;
-    const when = el("span", "when", pending ? (c.kind === "file" ? sendingText(c) : "sending...") : ago(c.at));
+    const when = el("span", "when", pending ? (hasBar(c) ? sendingText(c.op) : "sending...") : ago(c.at));
     time.append(el("span", "sep lead", "·"), when);
     if (!pending) {
       when.dataset.at = c.at;
@@ -2391,8 +2550,12 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       ed.title = "Edited " + fullTime(c.edited);
       time.append(el("span", "sep ed", "·"), ed);
     }
-    const top = el("span", "mtop"), text = el("span", "mtext");
-    top.append(name, sender);
+    // Who sent it: at the top right in the list; in the grid, where cards
+    // are narrow, beside the time, so the title has the whole top line.
+    const top = el("span", "mtop"), text = el("span", "mtext"), row2 = el("span", "mrow2");
+    top.append(name);
+    row2.append(time);
+    (isGrid() ? row2 : top).append(sender);
     // Pinned (for everyone): a pin before its title, and tapping it unpins.
     // The pin, before the title: one tap pins a clip to the top (or takes
     // it off), for everyone. Lit on a pinned clip; faint on the rest.
@@ -2402,7 +2565,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         if (await setFlags(now, { pin: !now.pinned }) === "sent") toast(now.pinned ? "Unpinned." : "Pinned to the top.");
       }, "icon pinmark " + (c.pinned ? "on" : "off")));
     }
-    text.append(top, time);
+    text.append(top, row2);
     const acts = el("div", "acts");
     meta.append(text, acts);
     card.append(meta);
@@ -2427,9 +2590,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       card.append(el("div", "foot", (c.w && c.h ? `${c.w} × ${c.h} · ` : "") + fmtBytes(c.size) + (c.osize ? ` · full size ${fmtBytes(c.osize)}` : "")));
     } else if (c.kind === "file") {
       const box = el("div", "file" + (c.expired ? " expired" : "")), info = el("div", "grow");
-      const note = el("span", "", c.expired ? "Deleted after 7 days to free up space" : `${fmtBytes(c.size)} · ${fileType(c)}`);
-      if (c.expired) note.title = "Files over 5 MB are kept for 7 days. Everything else stays as long as the room.";
-      info.append(el("b", "", c.name), note);
+      const note = el("span", "", c.expired ? "Deleted after 7 days unused, to free up space" : `${fmtBytes(c.size)} · ${fileType(c)}`);
+      if (c.expired) note.title = "Files over 5 MB are kept until the room goes 7 days without being opened or sent to. Everything else stays as long as the room.";
+      if (c.title) info.append(el("b", "", c.name)); // (with no title, the name is the card's title)
+      info.append(note);
       box.append(icon("file"), info);
       body.append(box);
     } else {
@@ -2538,13 +2702,15 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     }
     if (c.kind === "file") {
       if (c.expired) return card;
-      const dl = el("button", "ghost small copy");
+      const dl = el("button", "ghost small copy dl");
       dl.type = "button";
-      iconLabel(dl, "download", "Download");
-      dl.onclick = () => downloadFile(c, dl);
+      dl.title = "Save the file to this device";
+      iconLabel(dl, "download", "Save");
+      dl.onclick = () => downloadFile(c, dl, "Save");
       acts.append(dl);
       if (isPdf(c)) {
-        const view = iconButton("view", "View the PDF", () => viewPdf(c, view), "icon view");
+        const view = iconButton("open", "View the PDF", () => viewPdf(c, view), "icon view");
+        view.title = "View the PDF, in a new tab";
         acts.append(view);
       }
       return card;
@@ -2855,6 +3021,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     // Opened cards close, except one being edited: its editor needs the room.
     for (const e of clipsEl.querySelectorAll(".clip.open:not(.editing)")) e.classList.remove("open");
     for (const e of clipsEl.querySelectorAll(".clip.k-text > .body")) gridStop(e);
+    // Who sent each: beside the time in the grid, at the top right in the list.
+    for (const e of clipsEl.querySelectorAll(".clip > .meta .sender")) e.closest(".meta").querySelector(isGrid() ? ".mrow2" : ".mtop").append(e);
   }
   // Changing how the clips are laid out (or their order) redraws
   // everything under the button: the button itself stays where it is on
@@ -3031,10 +3199,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     // status
     const [tone, label] = STATUS[r.status] || STATUS.offline;
     $("status").className = "pill " + tone;
-    $("statusText").textContent = r.status === "offline" && r.why === "full" ? "Room full" : r.status === "offline" && r.why === "busy" ? "Busy, waiting" : label;
+    const unlocking = !r.key && r.status === "connecting"; // (the code being made into the key)
+    const checking = r.status === "live" && !!r.ws?.probed; // (a clip hasn't been answered: the line is being checked)
+    if (checking) $("status").className = "pill wait";
+    $("statusText").textContent = gone && !r.known ? "No such room" : unlocking ? "Unlocking" : checking ? "Checking" : r.status === "offline" && r.why === "full" ? "Room full" : r.status === "offline" && r.why === "busy" ? "Busy, waiting" : label;
     $("status").title = r.status === "offline" && r.why === "full" ? "This room has 20 devices in it. Trying again..."
       : r.status === "offline" && r.why === "busy" ? "Too many tries from this network. Trying again in a minute."
-      : r.status === "offline" ? "Not connected. Trying again..." : "";
+      : r.status === "offline" ? "Not connected. Trying again..." : checking ? "The room hasn't answered yet. Checking the connection..." : "";
 
     // code, devices, invite
     $("roomCode").textContent = fmtCode(r.code);
@@ -3070,7 +3241,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     // Once, while this device goes by the name guessed for it: say so, and
     // offer to change it.
     $("namePrompt").hidden = gone || r.status !== "live" || renamingDevice || !!store.get(NAME_KEY, "");
-    $("namePromptText").textContent = `Others in this room see this device as “${roomAs(r)}”.`;
+    $("namePromptText").textContent = `Others see this device as “${roomAs(r)}”.`;
+    $("namePromptText").title = `Others in this room see this device as “${roomAs(r)}”.`;
     // How full the room is: as the server counts it (each clip's encrypted
     // body and details: what its limit is on), else as the clips here add up.
     let held = r.bytes ?? 0;
@@ -3131,7 +3303,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     const rank = new Map([...groups.keys()].map((k, i) => [k, i]));
     const ORDER = { new: (a, b) => b.id - a.id, old: (a, b) => a.id - b.id, who: (a, b) => rank.get(keyOf(a)) - rank.get(keyOf(b)) || b.id - a.id };
     const want = [], sending = [];
-    for (const op of [...r.outbox.values()].reverse()) if (!op.preview?.original) sending.push(["p" + op.nonce, { ...op.preview }, true]);
+    for (const op of [...r.outbox.values()].reverse()) if (!op.preview?.original) sending.push(["p" + op.nonce, { ...op.preview, op }, true]);
     // Pinned clips first, in the same order; then ones still sending (at the
     // newest end), and the rest.
     const sorted = shown.sort(ORDER[sort]);
@@ -3208,8 +3380,16 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (showEmpty) {
       const howTo = hasKeyboard ? `Press ${MOD} V anywhere on this page, type above, or drop a file here.` : "Tap Paste to send what's on your clipboard, type above, or attach a photo or file.";
       emptyEl.replaceChildren(icon("inbox"),
-        el("b", "", gone ? "This room is gone" : "Nothing here yet"),
-        el("p", "", gone ? "Rooms are removed 30 days after they were last used. Go back and open a new one." : `${howTo} It shows up on every device in the room at once.`));
+        el("b", "", !gone ? "Nothing here yet" : r.known ? "This room is gone" : "No room with this code"),
+        el("p", "", !gone ? `${howTo} It shows up on every device in the room at once.`
+          : r.known ? "Rooms are removed 30 days after they were last used. Go back and open a new one."
+          : `Check ${fmtCode(r.code)} for a typo. (A room is also removed 30 days after it was last used.)`));
+      if (gone && !r.known) {
+        const again = el("button", "ghost", "Try another code");
+        again.type = "button";
+        again.onclick = () => { const c = fmtCode(r.code); go(null); $("joinCode").value = c; $("joinCode").focus(); $("joinCode").select(); };
+        emptyEl.append(again);
+      }
     }
   }
   // Keep "2 min ago" current.
@@ -3313,6 +3493,15 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       b.textContent = "New room";
     }
   };
+  // A whole code (or link) in the box: its key is made at once, while Join
+  // is still to be tapped (the slow step on purpose, so it's done early).
+  // Pasted, it opens the room straight away.
+  $("joinCode").addEventListener("input", e => {
+    const code = codeFrom($("joinCode").value);
+    if (!code) return;
+    roomKeys(code).catch(() => {});
+    if (e.inputType === "insertFromPaste") $("joinForm").requestSubmit();
+  });
   $("joinForm").onsubmit = e => {
     e.preventDefault();
     const code = codeFrom($("joinCode").value);
@@ -3407,6 +3596,27 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (!room || !room.clips.size) return;
     const n = shownClips(room).length; // (as many as the list shows: a big picture's original isn't one of its own)
     if (await ask(`Delete all ${n} clip${n === 1 ? "" : "s"} for everyone in the room? This can't be undone.`, "Clear all", true)) send({ t: "clear" });
+  };
+
+  // Delete room: every clip goes, for everyone (Clear all), then the room
+  // comes off this device's list and this device leaves it. (A room can't
+  // be shut for good: its code still opens it, empty, for anyone who has it.)
+  $("deleteRoom").onclick = async () => {
+    const r = room;
+    if (!r) return;
+    if (r.clips.size && !isLive(r)) return toast("Not connected, so its clips can't be deleted now. Try again when it says Live.");
+    const n = shownClips(r).length;
+    if (!(await ask(`Delete this room? ${n ? `All ${n} clip${n === 1 ? "" : "s"} in it ${n === 1 ? "is" : "are"} deleted for everyone, and it` : "It"} comes off this device's list. Anyone with the code can still open it, empty. This can't be undone.`, "Delete room", true))) return;
+    if (room !== r) return;
+    if (r.clips.size || r.outbox.size) {
+      if (!isLive(r)) return toast("Not connected, so its clips can't be deleted now. Try again when it says Live.");
+      r.outbox.clear(); // (nothing still on its way is sent after this)
+      send({ t: "clear" });
+    }
+    forgetRoom(r.code);
+    r.letGo = true;
+    go(null);
+    toast("Room deleted.");
   };
 
   // ---------- the picture viewer ----------
@@ -3533,24 +3743,28 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   function pickShareRoom(s) {
     const dlg = $("sharePick"), n = s.files.length, pics = s.files.filter(f => f.type.startsWith("image/")).length;
     const what = [n ? (pics === n ? `${n} picture${n === 1 ? "" : "s"}` : `${n} file${n === 1 ? "" : "s"}`) : "", s.text ? (httpUrl(s.text) ? "a link" : "some text") : ""].filter(Boolean);
-    $("shareWhat").textContent = `Shared from another app: ${what.join(" and ")}.`;
-    const close = () => { dlg.close(); dlg.oncancel = null; };
+    // What it is: a thumbnail of the first picture, and the text's first line.
+    const pic = s.files.find(f => f.type.startsWith("image/")), thumb = pic ? URL.createObjectURL(pic) : "";
+    const words = el("div", "grow"), first = (s.title || s.text || s.files[0]?.name || "").trim().split("\n")[0];
+    if (first) words.append(el("b", "", first.slice(0, 120)));
+    words.append(el("span", "", `Shared from another app: ${what.join(" and ")}.`));
+    $("shareWhat").replaceChildren(...(thumb ? [Object.assign(el("img"), { src: thumb, alt: "" })] : []), words);
+    const close = () => { dlg.close(); dlg.oncancel = null; if (thumb) URL.revokeObjectURL(thumb); };
     const cancel = () => { close(); toast("Nothing was sent."); };
-    $("shareRooms").replaceChildren(...recentRooms().map(r => {
-      const li = document.createElement("li"), b = el("button", "open");
+    $("shareRooms").replaceChildren(...recentRooms().map((r, i) => {
+      const li = document.createElement("li"), b = el("button", i ? "ghost" : "btn");
       b.type = "button";
       const name = typeof r.name === "string" && r.name ? cleanTitle(r.name).slice(0, MAX_ROOM_NAME_CHARS) : "";
-      if (name) {
-        const label = el("span", "rname"), sub = el("span", "sub");
-        sub.append(el("span", "code", fmtCode(r.code)), el("span", "when", "opened " + ago(r.at)));
-        label.append(el("b", "", name), sub);
-        b.append(label);
-      } else b.append(el("span", "code", fmtCode(r.code)), el("span", "when", "opened " + ago(r.at)));
+      const label = el("span", "rname");
+      label.append(el("b", "", "Send to " + (name || fmtCode(r.code))), el("span", "sub", (name ? fmtCode(r.code) + " · " : "") + "opened " + ago(r.at)));
+      b.append(icon("send"), label);
       b.onclick = () => { close(); pendingShare = { ...s, code: r.code }; go(r.code); deliverShare(); };
       li.append(b);
       return li;
     }));
     $("shareRooms").hidden = !recentRooms().length;
+    $("shareNew").classList.toggle("btn", !recentRooms().length); // (with no room to pick, making one is the way)
+    $("shareNew").classList.toggle("ghost", !!recentRooms().length);
     $("shareNew").onclick = () => { close(); pendingShare = { ...s, code: null }; $("newRoom").click(); };
     $("shareCancel").onclick = cancel;
     dlg.oncancel = e => { e.preventDefault(); cancel(); };

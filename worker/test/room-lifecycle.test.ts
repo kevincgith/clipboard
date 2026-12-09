@@ -33,14 +33,16 @@ describe("a room's alarm", () => {
     expect(await alarmOf(id)).toBe(used + ROOM_TTL_MS);
   });
 
-  it("is set sooner when a big file is due to be emptied", async () => {
+  it("is set sooner when the room has a big file, for a week after the room was last used", async () => {
     const id = await createRoom();
     const a = await connect(id);
     await a.synced();
     a.clip(pattern(BIG_CLIP_BYTES + 1), { inline: false });
     const big = (await a.next("clip")).clip!;
-    // (Set once the clip's been sent to everyone.)
-    expect(await until(() => alarmOf(id), (at) => at === big.at + CLIP_TTL_MS)).toBe(big.at + CLIP_TTL_MS);
+    // A week after the room was last used (here: when the file was sent).
+    const [at, used] = await until(async () => [await alarmOf(id), await usedOf(id)] as const, ([at, used]) => at === used + CLIP_TTL_MS);
+    expect(at).toBe(used + CLIP_TTL_MS);
+    expect(used).toBeGreaterThanOrEqual(big.at);
     // A big file's body goes, so the next check is for the room again.
     await age(id, CLIP_TTL_MS);
     await runDurableObjectAlarm(env.ROOMS.getByName(id));
