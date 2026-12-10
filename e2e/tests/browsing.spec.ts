@@ -169,7 +169,7 @@ test.describe("order and layout", () => {
     expect(Math.round(y)).toBe(200); // (scrolled: the page is long enough to move)
     await sort.click();
     await expect(sort).toHaveAccessibleName("Order: Oldest first. Change it");
-    await expect(toast(page)).toHaveText("Oldest first");
+    await expect(page.locator("#btip")).toHaveText("Oldest first"); // (just under the button)
     expect(await shownKinds(page)).toEqual(["text", "text", "file", "image", "image", "image"]);
     expect(Math.abs((await topOf(sort)) - y)).toBeLessThan(1);
 
@@ -204,7 +204,7 @@ test.describe("order and layout", () => {
     expect(Math.round(y)).toBe(200);
     await view.click();
     await expect(view).toHaveAccessibleName("Layout: Grid, pictures fill their cards. Change it");
-    await expect(toast(page)).toHaveText("Grid, pictures fill their cards");
+    await expect(page.locator("#btip")).toHaveText("Grid, pictures fill their cards");
     await expect(list).toHaveClass(/\bgrid\b.*\bfill\b|\bfill\b.*\bgrid\b/);
     expect(Math.abs((await topOf(view)) - y)).toBeLessThan(1);
 
@@ -229,7 +229,7 @@ test.describe("order and layout", () => {
     await expect(view).toHaveAccessibleName("Layout: Grid, whole pictures. Change it");
     await view.click();
     await expect(view).toHaveAccessibleName("Layout: List. Change it");
-    await expect(toast(a.page)).toHaveText("List");
+    await expect(a.page.locator("#btip")).toHaveText("List");
     await view.click();
     await expect(view).toHaveAccessibleName("Layout: Grid, whole pictures. Change it");
     // A picture arrives: the fill step is back.

@@ -281,6 +281,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   button.chip .pen svg.i { width: 12px; height: 12px; color: var(--faint); }
   @media (hover: hover) { button.chip:hover { background: var(--border); } }
   /* (input[type=text] here: as specific as the base box style above, so it wins by coming later.) */
+  /* (Standing in for the chip, inside the room's row rather than among the
+     chips: the row's gap is 4px more than the chips', taken back here.) */
+  .who > input[type=text].chipinput { margin-right: -4px; }
   input[type=text].chipinput { width: 11rem; max-width: 100%; height: 28px; padding: 0 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; }
   /* What others see this device as (wrapping if it must), then Rename and Keep. */
   .nameprompt { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 4px 6px 4px 12px; border-radius: var(--r-md); background: var(--accent-soft); font-size: var(--fs-sm); }
@@ -371,6 +374,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .bottom .foot { flex: 1; min-width: 0; margin: 0; }
   .clip .bottom:empty, .clip.pending .bottom .acts:empty { display: none; }
   .clip .copy { gap: 6px; }
+  /* In the list, Copy and Save are as wide as each other (and as "Copied"),
+     so what's beside them doesn't move from card to card. */
+  .clips:not(.grid) .clip .acts :is(.cp, .dl) { min-width: 92px; justify-content: center; }
   .clip .copy.done { color: var(--hit); border-color: var(--hit); }
   .clip .body { margin-right: 4px; }
   .clip .txt { margin: 0; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; font-size: var(--fs-md); }
@@ -392,11 +398,15 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   /* A PDF's first page, in place of the icon: a small page beside its name;
      in the grid, the top of the page fills the card, its name under it. */
   .clip .file img.pthumb { flex: none; width: 46px; height: auto; max-height: 64px; object-fit: cover; object-position: top; border: 1px solid var(--border); border-radius: 4px; background: #fff; }
-  .grid .clip .file.hasthumb { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "t" "n"; padding: 0 0 6px; gap: 2px; overflow: hidden; }
+  /* In the grid every file is laid out as a picture is: what it is on top
+     (its first page, or the file icon), its name under it, its size on the
+     corner. (A deleted one keeps the note saying so.) */
+  .grid .clip .file:not(.expired) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "t" "n"; padding: 0 0 6px; gap: 2px; overflow: hidden; }
+  .grid .clip .file:not(.expired) > svg.i { grid-area: t; place-self: center; width: 34px; height: 34px; stroke-width: 1.4; }
   .grid .clip .file.hasthumb img.pthumb { grid-area: t; width: 100%; height: 100%; max-height: none; min-height: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 4px; }
-  .grid .clip .file.hasthumb b { -webkit-line-clamp: 1; line-clamp: 1; padding: 0 10px; }
-  .grid .clip .file.hasthumb span { display: none; } /* (its size is on the page's corner) */
-  .grid .clip .file.hasthumb span.psize { display: block; grid-area: t; position: static; align-self: end; justify-self: end; margin: 0 6px 10px 0; color: #fff; }
+  .grid .clip .file:not(.expired) b { -webkit-line-clamp: 1; line-clamp: 1; padding: 0 10px; }
+  .grid .clip .file:not(.expired) span { display: none; } /* (its size is on the corner) */
+  .grid .clip .file:not(.expired) span.psize { display: block; grid-area: t; position: static; align-self: end; justify-self: end; margin: 0 6px 10px 0; color: #fff; }
   .clip .file.expired img.pthumb { opacity: .45; }
   .clip .file b { display: block; font-weight: 600; word-break: break-word; overflow-wrap: anywhere; }
   .clip .file span { font-size: var(--fs-xs); color: var(--muted); }
@@ -405,10 +415,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
      (.open: the whole clip, across the row). */
   .clips.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; } /* dense: the cards after an open one fill the row it left */
   @media (min-width: 600px) { .clips.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  /* A wide screen, in a room: more of it, and four across in the grid.
-     (As wide in every layout, so the layout button doesn't move.) */
+  /* A wide screen: more of a room, and four across in the grid. The page
+     is as wide everywhere (the header's buttons stay put going in and out
+     of a room, and the layout button in every layout); the home screen's
+     cards keep to the middle. */
   @media (min-width: 1100px) {
-    body:has(#room:not([hidden])) main { max-width: 960px; }
+    main { max-width: 960px; }
+    #home { max-width: 680px; margin-inline: auto; }
     .clips.grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
   .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 10px 10px 54px 14px; container-type: inline-size; }
@@ -490,6 +503,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .drop div { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 56px; border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--card); color: var(--accent); font-weight: 600; }
   .drop svg.i { width: 34px; height: 34px; }
 
+  /* What a button that steps through settings is now set to, just under
+     it (not over the clips that just moved). */
+  .btip { position: fixed; z-index: 60; padding: 4px 10px; border-radius: var(--r-pill); background: var(--text); color: var(--bg); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, -4px); transition: opacity .15s, transform .15s; }
+  .btip.show { opacity: 1; transform: translate(-50%, 0); }
   footer.note { margin-top: 26px; font-size: var(--fs-xs); color: var(--muted); }
   footer.note p { margin-bottom: 8px; }
   footer.credit { margin: 28px 0 4px; text-align: center; font-size: var(--fs-xs); color: var(--faint); }
@@ -527,6 +544,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .editor input[type=text] { height: var(--h-sm); font-weight: 600; }
   .clip .editor textarea { height: auto; min-height: 5em; max-height: 50vh; padding: 9px 12px; resize: vertical; line-height: 1.45; font-size: var(--fs-md); }
   .clip .editor .row { display: flex; justify-content: flex-end; gap: 6px; }
+  /* In the grid, where a card's main button is at the bottom left, Save is too. */
+  .grid .clip .editor .row { flex-direction: row-reverse; justify-content: flex-end; }
   .clip .editor .changed { margin: 0; font-size: var(--fs-xs); color: var(--wait); }
   .clips .clip.editing .more, .clips .clip.editing:not(.k-image) .body { display: none; } /* (its buttons and size: in .bottom, hidden above) */
   .clip.editing.k-image .body { margin-top: 8px; }
@@ -545,9 +564,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .meta .sender svg.i { flex: none; }
   .clip .meta .sender b { overflow: hidden; text-overflow: ellipsis; }
   .clip .meta .mtime { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Where a clip stands is never cut off: the time gives way first. */
+  .clip .meta .mtime:has(.got) { display: flex; align-items: center; }
+  .clip .meta .mtime:has(.got) > * { flex: none; }
+  .clip .meta .mtime:has(.got) > :is(.when, .stamp) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .clip .meta .mrow2 { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 19px; }
   .clip .meta .mrow2 .mtime { flex: 0 1 auto; min-width: 0; }
   .clip .meta .mrow2 .sender { align-self: center; }
+  .grid .clip .meta .mrow2 .mtime { flex: none; max-width: 68%; } /* (in the grid, the sender's name gives way to it) */
   /* A narrow grid card: the time of day gives way to who sent it. */
   @container (max-width: 190px) { .grid .clip .meta .mtime :is(.stamp, .sep:not(.lead):not(.ed):not(.gsep)) { display: none; } }
   .clip .meta .mtime .lead { display: none; }
@@ -731,9 +755,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       <input type="text" id="titleInput" class="titlein" maxlength="100" autocomplete="off" placeholder="Title (optional)" aria-label="Title for what you send next (optional)">
       <textarea id="text" rows="3" placeholder="Type or paste here" aria-label="Text to send" spellcheck="false"></textarea>
       <div class="bar">
-        <button class="icon" id="pasteBtn" type="button" title="Send what's on your clipboard" hidden></button>
+        <!-- Attach first: it stays where it is whether Paste is the big
+             button (a phone, the box empty) or a small one after it. -->
         <label class="icon" for="fileInput" id="attachBtn" title="Send a photo or file (up to 20 MB)"></label>
         <input type="file" id="fileInput" class="file-input" multiple>
+        <button class="icon" id="pasteBtn" type="button" title="Send what's on your clipboard" hidden></button>
         <button class="icon" id="secretBtn" type="button" aria-pressed="false" title="Send the next text as a secret: hidden on screen until someone taps Reveal"></button>
         <span class="grow"></span>
         <span class="hint" id="sendHint"></span>
@@ -778,6 +804,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 
 <div class="drop" id="drop" hidden><div id="dropInner">Drop to send</div></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="btip" id="btip" aria-live="polite"></div>
 <dialog id="ask">
   <p id="askText"></p>
   <div class="row"><button class="ghost" id="askNo" type="button">Cancel</button><button class="ghost" id="askAlt" type="button" hidden></button><button class="btn" id="askOk" type="button">OK</button></div>
@@ -980,6 +1007,19 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // ---------- small helpers ----------
   const toastEl = $("toast");
   let toastTimer = null;
+  // Said just under `button`, briefly (see .btip).
+  let btipTimer = 0;
+  function tipBy(button, msg) {
+    const tip = $("btip"), r = button.getBoundingClientRect();
+    tip.textContent = msg;
+    const half = tip.offsetWidth / 2 + 8, x = Math.min(Math.max(r.left + r.width / 2, half), innerWidth - half);
+    tip.style.left = x + "px";
+    tip.style.top = r.bottom + 6 + "px";
+    tip.classList.add("show");
+    clearTimeout(btipTimer);
+    btipTimer = setTimeout(() => tip.classList.remove("show"), 1600);
+  }
+  addEventListener("scroll", () => $("btip").classList.remove("show"), { passive: true });
   function toast(msg) {
     toastEl.textContent = msg;
     toastEl.classList.add("show");
@@ -1310,7 +1350,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   function renameDevice() {
     if (!room) return;
     renamingDevice = true;
-    const input = $("deviceNameInput");
+    const input = $("deviceNameInput"), chip = $("devices").querySelector(".me");
+    // As wide as the chip it stands in for, so the others beside it stay put.
+    input.style.width = chip?.offsetWidth ? chip.offsetWidth + "px" : "";
     input.value = myName();
     input.hidden = false;
     render();
@@ -3222,8 +3264,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         if (c.tw && c.th) { t.width = c.tw; t.height = c.th; }
         box.classList.add("hasthumb");
         box.append(t, info);
-        box.append(el("span", "psize", fmtBytes(c.size))); // (in the grid, on the page's corner, as on a picture)
       } else box.append(icon("file"), info);
+      // (In the grid, its size on the corner, as on a picture.)
+      if (!c.expired) box.append(el("span", "psize", fmtBytes(c.size)));
       body.append(box);
       if (isPdf(c) && !c.expired) {
         // (A tap on the PDF opens it, as View does: on a narrow card, View isn't shown.)
@@ -3321,7 +3364,25 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       acts.append(open);
     }
     const orig = c.kind === "image" && c.original ? originalOf(c) : null;
-    acts.append(iconButton("edit", "Edit", () => editClip(c, card)));
+    // Every card's buttons in one order: what this kind of clip has besides
+    // (Open, View, Save image, Full size), then Edit and Delete, then its
+    // main button (Copy or Save): last in the list, first in the grid. So
+    // Edit and Delete are in the same place on every card.
+    if (orig) {
+      // (In the grid, where there's less room, this stands in for Save.)
+      const full = el("button", "ghost small copy full");
+      card.classList.add("has-orig");
+      full.title = `Download the original (${fmtBytes(orig.size)})`;
+      iconLabel(full, "download", "Full size");
+      full.onclick = () => { const o = originalOf(c) || orig; downloadFile(o, full, "Full size", originalName(c, o)); };
+      acts.append(full);
+    }
+    if (c.kind === "file" && !c.expired && isPdf(c)) {
+      const view = iconButton("open", "View the PDF", () => viewPdf(c, view), "icon view");
+      view.title = "View the PDF, in a new tab";
+      acts.append(view);
+    }
+    acts.append(iconButton("edit", "Edit", () => editClip(c, card), "icon edit"));
     // Delete: the first tap arms it (red, "Tap again"), a second within a
     // few seconds deletes it for everyone. Anything else disarms it.
     const del = iconButton("trash", "Delete for everyone in the room", () => {
@@ -3332,15 +3393,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       if (o) send({ t: "delete", id: o.id }, true);
     }, "icon warn del");
     acts.append(del);
-    if (orig) {
-      // (In the grid, where there's less room, this stands in for Save.)
-      const full = el("button", "ghost small copy full");
-      card.classList.add("has-orig");
-      full.title = `Download the original (${fmtBytes(orig.size)})`;
-      iconLabel(full, "download", "Full size");
-      full.onclick = () => { const o = originalOf(c) || orig; downloadFile(o, full, "Full size", originalName(c, o)); };
-      acts.append(full);
-    }
     if (c.kind === "file") {
       if (c.expired) return card;
       const dl = el("button", "ghost small copy dl");
@@ -3348,11 +3400,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       iconLabel(dl, "download", "Save");
       dl.onclick = () => downloadFile(c, dl, "Save");
       acts.append(dl);
-      if (isPdf(c)) {
-        const view = iconButton("open", "View the PDF", () => viewPdf(c, view), "icon view");
-        view.title = "View the PDF, in a new tab";
-        acts.append(view);
-      }
       return card;
     }
     const copy = el("button", "ghost small copy cp");
@@ -3662,7 +3709,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     view = { grid: pictures ? "fill" : "list", fill: "list", list: "grid" }[view];
     store.set(VIEW_KEY, view);
     showView();
-    toast(VIEWS[view][1]);
+    tipBy($("viewBtn"), VIEWS[view][1]);
   });
   showView();
 
@@ -3749,7 +3796,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     sort = { new: "old", old: "who", who: "new" }[sort];
     store.set(SORT_KEY, sort);
     showSort();
-    toast(SORTS[sort][1]);
+    tipBy($("sortBtn"), SORTS[sort][1]);
     if (room) render();
   });
   showSort();
