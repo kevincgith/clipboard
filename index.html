@@ -253,9 +253,12 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
   .pill.wait .dot { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .3; } }
-  .sealed { display: flex; align-items: center; gap: 6px; margin: 0 0 0 auto; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+  .sealed { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
   @media (hover: hover) { .sealed:hover { background: var(--bg); color: var(--text); } }
   .sealed svg.i { width: 14px; height: 14px; color: var(--hit); }
+  body:has(#room[hidden]) .sealed { display: none; }
+  /* A phone: the lock alone (its name is read out, and it opens the same). */
+  @media (max-width: 600px) { .sealed { gap: 0; padding: 0; width: 32px; justify-content: center; font-size: 0; } }
   /* How much the room holds, beside the lock; amber as it nears the limit. */
   .usage { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .usage .ubar { width: 44px; height: 5px; border-radius: var(--r-pill); background: var(--border); overflow: hidden; flex: none; }
@@ -264,7 +267,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .usage.near .ufill { background: var(--wait); }
   .usage.full { color: var(--warn); }
   .usage.full .ufill { background: var(--warn); }
-  .usage:not([hidden]) + .sealed { margin-left: 0; }
   /* A picture's size, on its corner in the grid (the list has it underneath). */
   .clip .psize { display: none; }
   .grid .clip.k-image .body { position: relative; }
@@ -394,9 +396,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
      (.open: the whole clip, across the row). */
   .clips.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; } /* dense: the cards after an open one fill the row it left */
   @media (min-width: 600px) { .clips.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  /* A wide screen, in a room laid out as a grid: more of it, four across. */
+  /* A wide screen, in a room: more of it, and four across in the grid.
+     (As wide in every layout, so the layout button doesn't move.) */
   @media (min-width: 1100px) {
-    body:has(#room:not([hidden]) .clips.grid) main { max-width: 960px; }
+    body:has(#room:not([hidden])) main { max-width: 960px; }
     .clips.grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
   .grid .clip { position: relative; display: flex; flex-direction: column; min-width: 0; height: 13rem; padding: 10px 10px 54px 14px; container-type: inline-size; }
@@ -457,8 +460,11 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .grid .clip.open .txt { font-size: var(--fs-md); }
   .grid .clip.open pre.txt { font-size: var(--fs-sm); }
   .grid .clip.open .foot { display: block; }
-  .grid .clip.open .acts { justify-content: flex-end; position: static; }
-  .grid .clip.open .acts .copy { order: 0; flex: none; padding: 0 12px; margin: 0 0 0 4px; }
+  /* Opened, Copy stays where it was, at the bottom left, with the other
+     buttons after it; then the size, and Show less at the right. */
+  .grid .clip.open .acts { order: -1; position: static; margin: 0; }
+  .grid .clip.open .acts .copy { flex: none; padding: 0 12px; }
+  .grid .clip.open .bottom .less { order: 1; }
   /* Opened: its bar (size, buttons, Show less) stays at the bottom of the
      screen while the card is longer than it. */
   .grid .clip.open .bottom { position: sticky; bottom: 0; z-index: 1; margin: 8px -10px 0 -14px; padding: 8px 10px 10px 14px; background: var(--card); border-top: 1px solid var(--border); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
@@ -538,13 +544,15 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .meta .mtime .lead { display: none; }
   .clip .meta .ctitle { font-weight: 600; }
   .clip .meta .edited { color: var(--faint); }
-  /* Where a clip sent from here arrived: "✓ Mac". In the grid, where cards
-     are narrow, the tick alone (the names are in its tooltip), in place of
-     the time of day. */
-  .clip .meta .got { display: inline-flex; align-items: center; gap: 3px; min-width: 0; vertical-align: bottom; color: var(--hit); font-weight: 600; }
+  /* Where a clip stands: "↑ Sent", "✓ Mac" (where it arrived), "↓ Received".
+     In the grid, where cards are narrow, the mark alone (the words are in
+     its tooltip), in place of the time of day. */
+  .clip .meta .got { display: inline-flex; align-items: center; gap: 3px; min-width: 0; vertical-align: bottom; }
+  .clip .meta .got.on { color: var(--hit); font-weight: 600; }
   .clip .meta .got svg.i { width: 13px; height: 13px; stroke-width: 2.4; flex: none; }
   .clip .meta .got .gn { max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .grid .clip .meta .got .gn, .grid .clip:not(.open) .meta .mtime:has(.got:not([hidden])) :is(.stamp, .sep:has(+ .stamp)) { display: none; }
+  .grid .clip .meta .got .gn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* (still read out) */
+  .grid .clip:not(.open) .meta .mtime:has(.got) :is(.stamp, .sep:has(+ .stamp)) { display: none; }
   .clips .clip .acts .icon.del.armed { width: auto; gap: 5px; padding: 0 10px; background: var(--warn); color: var(--warn-ink); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; animation: arm .15s ease-out; }
   @keyframes arm { from { transform: scale(.92); } }
   /* In the grid an armed Delete takes the whole foot, so it can't be missed. */
@@ -642,6 +650,8 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     <button class="icon back" id="backBtn" type="button" aria-label="Leave the room" title="Leave the room" hidden></button>
     <a class="brand" href="./" id="brand"><img src="icon.svg" alt=""><span class="bword">Clipboard</span></a>
     <span class="grow"></span>
+    <!-- In a room: that it's end-to-end encrypted (opens how). -->
+    <button class="sealed" id="sealed" type="button" title="How your clips are kept private" aria-label="End-to-end encrypted: how your clips are kept private"></button>
     <span class="pill" id="status" hidden aria-live="polite"><span class="dot"></span><span id="statusText"></span></span>
     <button class="icon" id="helpBtn" type="button" aria-label="How it works" title="How it works"></button>
     <button class="icon" id="themeBtn" type="button"></button>
@@ -684,7 +694,6 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
           <input type="text" class="chipinput" id="deviceNameInput" hidden maxlength="30" autocomplete="off" spellcheck="false" aria-label="This device's name (everyone in the room sees it)">
           <div class="devices" id="devices"></div>
           <span class="usage" id="usage" role="meter" aria-label="Room storage" aria-valuemin="0" hidden><span class="ubar" aria-hidden="true"><span class="ufill" id="usageFill"></span></span><span id="usageText"></span><span class="of" id="usageOf"></span></span>
-          <button class="sealed" id="sealed" type="button" title="How your clips are kept private"></button>
         </div>
         <button class="ghost small" id="inviteBtn" type="button"></button>
       </div>
@@ -899,6 +908,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     send: '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',
+    recv: '<path d="M12 5v14"/><path d="M6 13l6 6 6-6"/>',
     paste: '<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2.5" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
@@ -1511,20 +1521,22 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   }
   // The devices a clip of this device's has reached: their names, A to Z.
   const gotBy = (r, c) => [...r.got.values()].filter(g => g.upTo >= c.id).map(g => g.name).sort((a, b) => a.localeCompare(b));
+  // Every clip says where it stands, in the same place: one of this
+  // device's "↑ Sent", then "✓ iPhone" (or "✓ 2 devices") once it's
+  // arrived; anyone else's "↓ Received".
   function showGot(span, r, c) {
-    const names = gotBy(r, c);
-    span.hidden = !names.length;
-    span.previousElementSibling.hidden = !names.length; // (its "·")
-    if (!names.length) return;
-    const said = "Arrived on " + (names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
+    const names = isMine(r, c) ? gotBy(r, c) : null;
+    const [ico, shown, said, kind] = !names ? ["recv", "Received", `Received from ${c.by || "someone"}`, "recv"]
+      : !names.length ? ["send", "Sent", "Sent: it's in the room, not yet on another device", "sent"]
+      : ["check", names.length === 1 ? names[0] : `${names.length} devices`, "Arrived on " + (names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]), "on"];
     if (span.title === said) return;
-    span.replaceChildren(icon("check"), el("span", "gn", names.length === 1 ? names[0] : `${names.length} devices`));
+    span.className = "got " + kind;
+    span.replaceChildren(icon(ico), el("span", "gn", shown));
     span.title = said;
-    span.setAttribute("aria-label", said);
   }
   function showAllGot(r) {
     for (const [k, e] of clipEls) {
-      const span = k[0] === "c" && e.querySelector(".got");
+      const span = k[0] === "c" && e.querySelector(".got:not(.recv)");
       if (span && e.clip) showGot(span, r, e.clip);
     }
   }
@@ -3080,10 +3092,9 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       ed.title = "Edited " + fullTime(c.edited);
       time.append(el("span", "sep ed", "·"), ed);
     }
-    // Sent from here: where it's arrived ("✓ Mac", "✓ 2 devices").
-    if (!pending && room && isMine(room, c)) {
+    // Where it stands: sent, arrived (and where), or received.
+    if (!pending && room) {
       const got = el("span", "got");
-      got.setAttribute("role", "img");
       time.append(el("span", "sep gsep", "·"), got);
       showGot(got, room, c);
     }
@@ -4066,10 +4077,24 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       b.textContent = "New room";
     }
   };
+  // A code being typed is shown as it is everywhere else, 5 + 5: "KQF39
+  // EHMWX", with the cursor kept where it was among the characters (so a
+  // backspace just after the space steps over it). A link is left alone.
+  function spaceCode(box) {
+    const v = box.value, plain = v.replace(/[\s-]/g, "");
+    if (!/^[A-Za-z0-9\s-]*$/.test(v) || plain.length > CODE_LEN) return;
+    const spaced = plain.length > 5 ? plain.slice(0, 5) + " " + plain.slice(5) : plain;
+    if (spaced === v) return;
+    const before = v.slice(0, box.selectionStart ?? v.length).replace(/[\s-]/g, "").length;
+    box.value = spaced;
+    const at = before > 5 ? before + 1 : before;
+    box.setSelectionRange(at, at);
+  }
   // A whole code (or link) in the box: its key is made at once, while Join
   // is still to be tapped (the slow step on purpose, so it's done early).
   // Pasted, it opens the room straight away.
   $("joinCode").addEventListener("input", e => {
+    spaceCode($("joinCode"));
     const code = codeFrom($("joinCode").value);
     if (!code) return;
     roomKeys(code).catch(() => {});

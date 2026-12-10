@@ -1,6 +1,7 @@
-// Where a clip arrived: each device tells the others (sealed, through the
-// room) the newest clip it has, and the sender's card shows a tick with the
-// devices' names: "✓ Study Phone", "✓ 2 devices".
+// Where a clip stands: each device tells the others (sealed, through the
+// room) the newest clip it has. The sender's card says "Sent", then a tick
+// with the devices' names once it's arrived ("✓ Study Phone", "✓ 2
+// devices"); everyone else's copy says "Received".
 import { test, expect, type Page } from "@playwright/test";
 import { Device, newRoom, enter, sendText, card, expectNothingReadableSent } from "./support/app";
 
@@ -19,20 +20,23 @@ test.beforeAll(async ({ browser }) => {
   tablet = await Device.open(browser, { name: "Arrival Tablet" });
   all.push(laptop, phone, tablet);
   code = await newRoom(laptop);
-  await enter(phone, code);
 });
 test.afterAll(async () => {
   await expectNothingReadableSent(...all);
   for (const d of all) await d.close();
 });
 
-test("a clip shows where it arrived, on the sender's card only", async () => {
+test("a clip shows Sent, then where it arrived, to its sender; Received to everyone else", async () => {
   await sendText(laptop, "first clip, from the laptop");
+  await expect(got(laptop.page, "first clip, from the laptop")).toHaveText("Sent");
+  await expect(got(laptop.page, "first clip, from the laptop")).not.toHaveClass(/\bon\b/);
+  await enter(phone, code); // (it comes in: the clip arrives)
   await expect(got(laptop.page, "first clip, from the laptop")).toHaveText("Arrival Phone");
   await expect(got(laptop.page, "first clip, from the laptop")).toHaveAttribute("title", "Arrived on Arrival Phone");
-  // The phone's copy of it isn't its own: no tick there.
-  await expect(card(phone.page, "first clip, from the laptop")).toBeVisible();
-  await expect(got(phone.page, "first clip, from the laptop")).toHaveCount(0);
+  await expect(got(laptop.page, "first clip, from the laptop")).toHaveClass(/\bon\b/);
+  // The phone's copy of it isn't its own: it was received.
+  await expect(got(phone.page, "first clip, from the laptop")).toHaveText("Received");
+  await expect(got(phone.page, "first clip, from the laptop")).toHaveAttribute("title", "Received from Arrival Laptop");
   // And the other way.
   await sendText(phone, "a reply, from the phone");
   await expect(got(phone.page, "a reply, from the phone")).toHaveText("Arrival Laptop");
@@ -81,5 +85,5 @@ test("a receipt the room made up, or not sealed with the room's key, is ignored"
   laptop.fromRoom({ t: "got", got: Buffer.from("Arrival Phone has everything").toString("base64") });
   laptop.fromRoom({ t: "got", upTo: 999999, by: "QUJD" }); // (an older shape: not a receipt at all)
   await laptop.page.waitForTimeout(800);
-  await expect(got(laptop.page, "a clip no one else has yet")).toBeHidden();
+  await expect(got(laptop.page, "a clip no one else has yet")).toHaveText("Sent");
 });

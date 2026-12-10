@@ -125,6 +125,38 @@ test("joins a room by its code, typed in lower case with a space", async ({ brow
   await expect(card(d.page, "a clip already in the home test room")).toBeVisible();
 });
 
+test("a code being typed is spaced 5 + 5, the cursor kept in place; a link is left as it is", async ({ browser }) => {
+  const { page } = await device(browser, "Code Spacer Laptop");
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "Room code or link" });
+  await box.pressSequentially("kqf39");
+  await expect(box).toHaveValue("kqf39");
+  await box.pressSequentially("e");
+  await expect(box).toHaveValue("kqf39 e");
+  await box.pressSequentially("hmwx");
+  await expect(box).toHaveValue("kqf39 ehmwx");
+  // A backspace just after the space steps over it; the next takes a character.
+  await box.press("End");
+  for (let i = 0; i < 4; i++) await box.press("ArrowLeft");
+  await box.press("Backspace");
+  await expect(box).toHaveValue("kqf39 hmwx");
+  await box.press("Backspace");
+  await box.press("Backspace");
+  await expect(box).toHaveValue("kqf3h mwx");
+  // Typed in the middle: the cursor stays after what was typed.
+  await box.pressSequentially("9e");
+  await expect(box).toHaveValue("kqf39 ehmwx");
+  expect(await box.evaluate((e: HTMLInputElement) => e.selectionStart)).toBe(7);
+  // Typed with a dash, or no space: spaced all the same.
+  await box.fill("KQF39-EHMWX");
+  await box.dispatchEvent("input");
+  await expect(box).toHaveValue("KQF39 EHMWX");
+  // A link stays exactly as it was typed.
+  await box.fill("https://example.com/#room=KQF39EHMWX");
+  await box.dispatchEvent("input");
+  await expect(box).toHaveValue("https://example.com/#room=KQF39EHMWX");
+});
+
 test("joins a room by pasting its link into the join box, with Enter", async ({ browser }) => {
   const d = await device(browser, "Link Paster Laptop");
   await d.page.goto("/");
