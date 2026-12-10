@@ -54,6 +54,8 @@ describe("the model", () => {
     expect(parseOp(JSON.stringify({ t: "title", title: "RmFtaWx5" }))).toEqual({ t: "title", title: "RmFtaWx5" });
     expect(parseOp(JSON.stringify({ t: "title", title: "" }))).toEqual({ t: "title", title: "" });
     expect(parseOp(JSON.stringify({ t: "title", title: "not base64!" }))).toBeNull();
+    expect(parseOp(JSON.stringify({ t: "got", got: "Z290IDEy" }))).toEqual({ t: "got", got: "Z290IDEy" });
+    for (const got of ["", "got 12", 12, null, "A".repeat(516)]) expect(parseOp(JSON.stringify({ t: "got", got }))).toBeNull();
   });
 });
 
@@ -390,6 +392,23 @@ describe("a room", () => {
     });
     a.ws.send(joinFrame({ t: "edit", id: file.id, meta: "YSBsb25nZXIgbmFtZSwgc28gaXQgZ3Jvd3M=" }));
     expect((await a.next("clip", (m) => m.clip!.id === file.id)).clip).toMatchObject({ meta: "YSBsb25nZXIgbmFtZSwgc28gaXQgZ3Jvd3M=", size: 0 });
+  });
+
+  it("passes on what a device has received (sealed) to the others only, keeping nothing", async () => {
+    const id = await createRoom();
+    const mac = await connect(id, NAME_MAC);
+    const phone = await connect(id, NAME_PHONE);
+    await mac.synced();
+    await phone.synced();
+    phone.send({ t: "got", got: "Z290IDEy" });
+    expect(await mac.next("got")).toEqual({ t: "got", got: "Z290IDEy" });
+    mac.send({ t: "title", title: "" }); // (anything after it, to show the phone wasn't sent its own)
+    await phone.next("title");
+    expect(phone.inbox.some((m) => m.t === "got")).toBe(false);
+    // Nothing of it is kept: a device opening the room later isn't told.
+    const later = await connect(id);
+    await later.synced();
+    expect(later.inbox.some((m) => m.t === "got")).toBe(false);
   });
 
   it("keeps the room's name and tells every device, now and later", async () => {

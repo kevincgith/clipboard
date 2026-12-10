@@ -242,7 +242,7 @@ describe("a JSON message", () => {
 
 describe("what a refused message was about", () => {
   it("names the kind of a JSON message", () => {
-    for (const t of ["clip", "edit", "title", "name", "delete", "clear"]) expect(about(JSON.stringify({ t })).for).toBe(t);
+    for (const t of ["clip", "edit", "title", "name", "delete", "clear", "got"]) expect(about(JSON.stringify({ t })).for).toBe(t);
     expect(about('{"t":"ping"}')).toEqual({});
     expect(about('{"t":"text","text":"hi"}')).toEqual({});
     expect(about("not json at all")).toEqual({});

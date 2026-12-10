@@ -534,10 +534,17 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .meta .mrow2 .mtime { flex: 0 1 auto; min-width: 0; }
   .clip .meta .mrow2 .sender { align-self: center; }
   /* A narrow grid card: the time of day gives way to who sent it. */
-  @container (max-width: 190px) { .grid .clip .meta .mtime :is(.stamp, .sep:not(.lead):not(.ed)) { display: none; } }
+  @container (max-width: 190px) { .grid .clip .meta .mtime :is(.stamp, .sep:not(.lead):not(.ed):not(.gsep)) { display: none; } }
   .clip .meta .mtime .lead { display: none; }
   .clip .meta .ctitle { font-weight: 600; }
   .clip .meta .edited { color: var(--faint); }
+  /* Where a clip sent from here arrived: "✓ Mac". In the grid, where cards
+     are narrow, the tick alone (the names are in its tooltip), in place of
+     the time of day. */
+  .clip .meta .got { display: inline-flex; align-items: center; gap: 3px; min-width: 0; vertical-align: bottom; color: var(--hit); font-weight: 600; }
+  .clip .meta .got svg.i { width: 13px; height: 13px; stroke-width: 2.4; flex: none; }
+  .clip .meta .got .gn { max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grid .clip .meta .got .gn, .grid .clip:not(.open) .meta .mtime:has(.got:not([hidden])) :is(.stamp, .sep:has(+ .stamp)) { display: none; }
   .clips .clip .acts .icon.del.armed { width: auto; gap: 5px; padding: 0 10px; background: var(--warn); color: var(--warn-ink); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; animation: arm .15s ease-out; }
   @keyframes arm { from { transform: scale(.92); } }
   /* In the grid an armed Delete takes the whole foot, so it can't be missed. */
@@ -868,7 +875,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   const CODE_ALPHABET = "34679ACDEFGHJKMNPQRTUVWXY", CODE_LEN = 10;
   const CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{10}$/, OLD_CODE_RE = /^[34679ACDEFGHJKMNPQRTUVWXY]{6}$/;
   const NAME_KEY = "clipboard.name", RECENT_KEY = "clipboard.rooms", MINE_KEY = "clipboard.mine.", VIEW_KEY = "clipboard.view",
-    DEVICE_KEY = "clipboard.device", AS_KEY = "clipboard.as.";
+    DEVICE_KEY = "clipboard.device", AS_KEY = "clipboard.as.", GOT_KEY = "clipboard.got.";
   const THEME_KEY = "clipboard.theme"; // also read by the script in <head>
   const PING_FRAME = '{"t":"ping"}', PING_MS = 25000, QUIET_MS = 60000, OPEN_MS = 15000;
   const FULL_RETRY_MS = 15000, BUSY_RETRY_MS = 60000, LOOKUP_MS = 4000;
@@ -1068,6 +1075,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     body: (r, nonce) => `${r.id}|clip-body|${nonce}`,
     name: r => `${r.id}|device-name`,
     title: r => `${r.id}|room-title`,
+    got: r => `${r.id}|got`,
     // Before the above (to December 2026): the room's id alone, for
     // everything. Still opened, so clips and names from then still show.
     legacy: r => r.id,
@@ -1300,7 +1308,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   // ---------- rooms this device has opened ----------
   const savedRoomName = r => typeof r.name === "string" && r.name ? cleanTitle(r.name).slice(0, MAX_ROOM_NAME_CHARS) : "";
   const recentRooms = () => { const a = store.get(RECENT_KEY, []); return Array.isArray(a) ? a.filter(r => r && CODE_RE.test(r.code)) : []; };
-  const dropRoomData = code => { try { localStorage.removeItem(MINE_KEY + code); localStorage.removeItem(AS_KEY + code); } catch {} };
+  const dropRoomData = code => { try { for (const k of [MINE_KEY, AS_KEY, GOT_KEY]) localStorage.removeItem(k + code); } catch {} };
   function rememberRoom(code) {
     const old = recentRooms(), had = old.find(r => r.code === code);
     const list = [{ code, at: Date.now(), ...(had?.name && { name: had.name }) }, ...old.filter(r => r.code !== code)];
@@ -1353,14 +1361,18 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   function openRoom(code) {
     if (room && room.code === code) return;
     if (room) closeRoom();
-    const mine = store.get(MINE_KEY + code, []), as = store.get(AS_KEY + code, null);
+    const mine = store.get(MINE_KEY + code, []), as = store.get(AS_KEY + code, null), got = store.get(GOT_KEY + code, {});
     toastEl.classList.remove("show"); // (one about the code just typed: done with)
     // `known`: in this device's list before now. If the room turns out not
     // to exist, a known one was removed; an unknown one is most likely a typo.
     const known = recentRooms().some(x => x.code === code);
     const r = room = { code, known, title: recentRooms().find(x => x.code === code)?.name || "", key: null, id: null, names: new Map(), queue: Promise.resolve(), sending: Promise.resolve(), ws: null, status: "connecting", why: "", me: null,
       mine: new Set(Array.isArray(mine) ? mine : []), as: as && typeof as.base === "string" && typeof as.name === "string" ? { base: as.base, name: cleanName(as.name) } : null, peers: [], clips: new Map(), syncing: null, outbox: new Map(), queued: new Set(), jobs: 0, sentFiles: new Map(),
-      inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0, bytes: null };
+      inviteOpen: null, retry: 0, retryTimer: null, pingTimer: null, heard: 0, unseen: 0, bytes: null,
+      // Where this device's clips arrived: each other device, by its id,
+      // with its name and the newest clip it has (kept on this device).
+      got: new Map(Object.entries(got && typeof got === "object" ? got : {}).filter(([, v]) => Array.isArray(v) && typeof v[0] === "string" && Number.isSafeInteger(v[1])).map(([k, [name, upTo]]) => [k, { name: cleanName(name) || "Someone", upTo }])),
+      gotSent: 0, gotTimer: 0 };
     rememberRoom(code);
     clipEls.clear();
     clipsEl.replaceChildren();
@@ -1387,6 +1399,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     for (const c of r.clips.values()) forgetUrl(c);
     for (const op of r.outbox.values()) forgetUrl(op.preview);
     clearTimeout(r.retryTimer);
+    clearTimeout(r.gotTimer);
     clearInterval(r.pingTimer);
     if (r.ws) { const ws = r.ws; r.ws = null; try { ws.close(1000, "leaving"); } catch {} }
   }
@@ -1465,6 +1478,56 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     nameRoom(r.code, name);
   }
   const openNames = (r, peers) => Promise.all((Array.isArray(peers) ? peers : []).map(async p => ({ id: p.id, ...await opened(r, p.name) })));
+  // ---------- where clips arrived ----------
+  // Each device tells the others the newest clip it has (it has every one
+  // up to there: a device is sent them all when it connects, and each new
+  // one as it comes), once it's connected and after each new one from
+  // someone else; a sender's card shows where its clips arrived. Sealed
+  // with the room's key, with who it's from: the room passes it on without
+  // reading it, and can't make one up.
+  function tellGot(r, again = false) {
+    clearTimeout(r.gotTimer);
+    r.gotTimer = setTimeout(async () => { // (a burst of clips: said once)
+      const ws = r.ws;
+      let upTo = 0;
+      for (const id of r.clips.keys()) if (id > upTo) upTo = id;
+      if (!upTo || !isLive(r) || (!again && upTo <= r.gotSent)) return;
+      r.gotSent = upTo;
+      const got = await sealText(r, JSON.stringify({ upTo, dev: myDev, name: roomAs(r) }), AD.got(r));
+      if (r.ws === ws && isLive(r)) try { ws.send(JSON.stringify({ t: "got", got })); } catch {}
+    }, 300);
+  }
+  async function openGot(r, sealed) {
+    try {
+      const g = JSON.parse(await unsealText(r, sealed, AD.got(r)));
+      return Number.isSafeInteger(g?.upTo) && g.upTo > 0 && isDevId(g.dev) ? { upTo: g.upTo, dev: g.dev, name: cleanName(g.name) || "Someone" } : null;
+    } catch { return null; }
+  }
+  // (Kept for the room on this device, so it still shows after a reload;
+  // the 40 most recent devices at most.)
+  function keepGot(r) {
+    const all = [...r.got].sort((a, b) => b[1].upTo - a[1].upTo).slice(0, 40);
+    store.set(GOT_KEY + r.code, Object.fromEntries(all.map(([k, v]) => [k, [v.name, v.upTo]])));
+  }
+  // The devices a clip of this device's has reached: their names, A to Z.
+  const gotBy = (r, c) => [...r.got.values()].filter(g => g.upTo >= c.id).map(g => g.name).sort((a, b) => a.localeCompare(b));
+  function showGot(span, r, c) {
+    const names = gotBy(r, c);
+    span.hidden = !names.length;
+    span.previousElementSibling.hidden = !names.length; // (its "·")
+    if (!names.length) return;
+    const said = "Arrived on " + (names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
+    if (span.title === said) return;
+    span.replaceChildren(icon("check"), el("span", "gn", names.length === 1 ? names[0] : `${names.length} devices`));
+    span.title = said;
+    span.setAttribute("aria-label", said);
+  }
+  function showAllGot(r) {
+    for (const [k, e] of clipEls) {
+      const span = k[0] === "c" && e.querySelector(".got");
+      if (span && e.clip) showGot(span, r, e.clip);
+    }
+  }
   function settle(r, nonce) {
     forgetUrl(r.outbox.get(nonce)?.preview);
     r.outbox.delete(nonce);
@@ -1490,6 +1553,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         r.status = "live";
         resend(r, ws);
         checkName(r);
+        tellGot(r, true);
         break;
       }
       case "clip": {
@@ -1509,7 +1573,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
         r.clips.set(c.id, c);
         r.syncing?.delete(c.id);
         if (c.nonce) settle(r, c.nonce);
-        if (fresh && !isMine(r, c)) arrived(c);
+        if (fresh && !isMine(r, c)) { arrived(c); tellGot(r); }
         break;
       }
       case "deleted": {
@@ -1526,10 +1590,27 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       case "usage": // how full the room is, as the server counts it
         if (Number.isSafeInteger(msg.bytes) && msg.bytes >= 0) r.bytes = msg.bytes;
         break;
-      case "peers":
+      case "peers": {
+        const before = new Set(r.peers.map(p => p.id));
         r.peers = await openNames(r, msg.peers);
         checkName(r);
+        // A device that's just come: it's told what this one has (it may
+        // have sent some of it while this one was away, or since forgotten).
+        if (r.peers.some(p => p.id !== r.me && !before.has(p.id))) tellGot(r, true);
         break;
+      }
+      case "got": {
+        // Another device has every clip up to `upTo`: this one's among them
+        // show where they arrived.
+        const g = typeof msg.got === "string" ? await openGot(r, msg.got) : null;
+        if (!g || g.dev === myDev) return; // (not one, or this device in another tab)
+        const had = r.got.get(g.dev);
+        if (had && had.name === g.name && had.upTo >= g.upTo) return;
+        r.got.set(g.dev, { name: g.name, upTo: Math.max(g.upTo, had?.upTo || 0) });
+        keepGot(r);
+        showAllGot(r);
+        return;
+      }
       case "error":
         if (msg.nonce) settle(r, msg.nonce);
         // (An edit, the room's name: see whenAnswered. The room says what
@@ -2998,6 +3079,13 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       const ed = el("span", "edited ed", "edited");
       ed.title = "Edited " + fullTime(c.edited);
       time.append(el("span", "sep ed", "·"), ed);
+    }
+    // Sent from here: where it's arrived ("✓ Mac", "✓ 2 devices").
+    if (!pending && room && isMine(room, c)) {
+      const got = el("span", "got");
+      got.setAttribute("role", "img");
+      time.append(el("span", "sep gsep", "·"), got);
+      showGot(got, room, c);
     }
     // Who sent it: at the top right in the list; in the grid, where cards
     // are narrow, beside the time, so the title has the whole top line.

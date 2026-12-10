@@ -72,7 +72,11 @@ export interface EditOp {
   body: Uint8Array | null;
 }
 
-export type Op = { t: "delete"; id: number } | { t: "clear" } | { t: "name"; name: string } | { t: "title"; title: string };
+// `got`: what a device has received, sealed (which clips, and who it is:
+// only the devices in the room can read it, or make one), passed on to the
+// others so a sender can see where its clips arrived.
+export const MAX_GOT_CHARS = 512;
+export type Op = { t: "delete"; id: number } | { t: "clear" } | { t: "name"; name: string } | { t: "title"; title: string } | { t: "got"; got: string };
 
 // A change that can't be made; its message is shown to the person. `nonce`:
 // the refused clip's, when known, so the page can stop waiting for it.
@@ -161,6 +165,8 @@ export function parseOp(frame: string): Op | null {
       return isBase64(m.name, MAX_NAME_CHARS) ? { t: "name", name: m.name } : null;
     case "title":
       return m.title === "" || isBase64(m.title, MAX_ROOM_TITLE_CHARS) ? { t: "title", title: m.title as string } : null;
+    case "got":
+      return isBase64(m.got, MAX_GOT_CHARS) ? { t: "got", got: m.got } : null;
     default:
       return null;
   }

@@ -270,6 +270,9 @@ export class Room extends DurableObject<Env> {
         this.meta.title = op.title;
         await this.ctx.storage.put("meta", this.meta);
         return this.broadcast({ t: "title", title: op.title });
+      case "got":
+        // Passed on as it is, to the others: sealed, and nothing kept.
+        return this.broadcast({ t: "got", got: op.got }, ws);
     }
   }
 
@@ -555,7 +558,7 @@ export class Room extends DurableObject<Env> {
 // message, in the JSON before the file).
 export function about(frame: string | ArrayBuffer): { for?: string; id?: number; nonce?: string } {
   const head = typeof frame === "string" ? frame.slice(0, 200) : new TextDecoder().decode(new Uint8Array(frame, 0, Math.min(frame.byteLength, 300)));
-  const kind = head.match(/"t":"(clip|edit|title|name|delete|clear)"/)?.[1];
+  const kind = head.match(/"t":"(clip|edit|title|name|delete|clear|got)"/)?.[1];
   const nonce = head.match(/"nonce":"([A-Za-z0-9_-]{8,40})"/)?.[1];
   const id = kind === "edit" ? Number(head.match(/"id":(\d{1,15})[,}]/)?.[1]) : NaN;
   return { ...(kind && { for: kind }), ...(Number.isSafeInteger(id) && id > 0 && { id }), ...(nonce && { nonce }) };
