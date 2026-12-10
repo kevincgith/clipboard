@@ -50,7 +50,7 @@ test("when the server drops the line, the room says so and reconnects by itself"
   await expect(b.page.locator("#devices .chip:not(.me)")).toHaveText(["Kitchen Laptop"]);
   // Back, with what it missed.
   await expect(card(a.page, "a clip from before the drop, to edit")).toBeVisible();
-  await expect(a.page.locator("#roomName")).toHaveText("Name");
+  await expect(a.page.locator("#roomName")).toHaveText("Name this room");
 });
 
 test("a clip sent while the line is down waits, and goes once when it's back", async () => {

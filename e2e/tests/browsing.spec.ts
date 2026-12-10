@@ -179,6 +179,9 @@ test.describe("order and layout", () => {
     expect(await clips(page).locator(".sender").allTextContents()).toEqual(["You", "You", "Study Desktop", "Study Desktop", "Study Desktop", "Study Desktop"]);
     expect(await texts()).toEqual(["alpha grocery list: eggs, milk, bread", "beta meeting agenda for Monday morning"]);
     expect(Math.abs((await topOf(sort)) - y)).toBeLessThan(1);
+    // A heading over each sender's clips, with how many.
+    const heads = page.getByRole("heading", { level: 3 });
+    await expect(heads).toHaveText([/^You\s*2$/, /^Study Desktop\s*4$/]);
 
     // Kept on this device.
     await page.reload();
@@ -308,9 +311,13 @@ test("the picture viewer steps through the pictures with its arrows and the arro
   // A small picture has no Full size.
   await expect(viewer.getByRole("button", { name: "Full size" })).toBeHidden();
 
+  // The arrows and the bar stay where they are from one picture to the next.
+  const spots = () => Promise.all([prev, next, viewer.getByRole("button", { name: "Close" })].map((l) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })));
+  const first = await spots();
   await next.click();
   await expect(count).toHaveText("2 of 3");
   await expect.poll(width).toBe(70);
+  expect(await spots()).toEqual(first);
   await page.keyboard.press("ArrowRight");
   await expect(count).toHaveText("3 of 3");
   await expect.poll(width).toBe(60);

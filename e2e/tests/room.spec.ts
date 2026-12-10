@@ -150,7 +150,7 @@ test("tapping your own chip renames this device, for everyone in the room", asyn
 
 test("the room's name is shown to everyone, and goes in the tab's title, the link and Your rooms", async () => {
   const { page } = a;
-  await page.getByRole("button", { name: "Name", exact: true }).click();
+  await page.getByRole("button", { name: "Name this room", exact: true }).click();
   const input = page.getByRole("textbox", { name: "Room name (everyone in the room sees it)" });
   await expect(input).toBeFocused();
   await input.fill("Family Photos Room");

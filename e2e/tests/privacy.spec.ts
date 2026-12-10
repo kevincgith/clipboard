@@ -50,7 +50,7 @@ test("nothing readable reaches the server: texts, titles, files, names, the room
   await expect(card(b.page, typed.fileTitle)).toBeVisible();
 
   // The room's name and a device's new name.
-  await a.page.getByRole("button", { name: "Name", exact: true }).click();
+  await a.page.getByRole("button", { name: "Name this room", exact: true }).click();
   await a.page.getByRole("textbox", { name: "Room name (everyone in the room sees it)" }).fill(typed.roomName);
   await a.page.getByRole("textbox", { name: "Room name (everyone in the room sees it)" }).press("Enter");
   await expect(b.page.locator("#roomName")).toHaveText(typed.roomName);
