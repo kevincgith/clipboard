@@ -19,13 +19,14 @@ export const ID_RE = /^[0-9a-f]{32}$/;
 // and its name), plus an encrypted body. An inline body (text, a picture) is
 // sent to every device with the clip; any other (a file) is kept here and
 // downloaded when someone asks.
-export const MAX_META_CHARS = 4096; // base64
+// (Room for a PDF's first page, as a small picture, in a file's meta.)
+export const MAX_META_CHARS = 32 * 1024; // base64
 export const MAX_INLINE_BYTES = 1024 * 1024 + 1024; // 1 MiB of text or picture, plus the encryption's IV and tag, with room to spare
 export const MAX_FILE_BYTES = 20 * 1024 * 1024 + 1024; // 20 MiB of file, likewise
 // A file's body is kept in rows this big (a Durable Object row can be 8 MB
 // at most; a message it receives, 32 MiB).
 export const CHUNK_BYTES = 1024 * 1024;
-const MAX_CLIP_HEAD = 8192;
+export const MAX_CLIP_HEAD = MAX_META_CHARS + 4096;
 // A device's name, encrypted (base64). "" until the page sends it.
 export const MAX_NAME_CHARS = 256;
 // The room's name, encrypted (base64), shared by every device in it; ""

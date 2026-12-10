@@ -56,14 +56,16 @@ export function noisyPng(w: number, h: number, seed = 1): Buffer {
   return png(w, h, () => [next(), next(), next()]);
 }
 
-/** A one-page PDF saying `text`. */
-export function pdf(text: string): Buffer {
+/** A one-page PDF saying `text`; `band`: a page that size, with a band of that colour across its top (to tell its first page in a picture of it). */
+export function pdf(text: string, band?: { rgb: [number, number, number]; w?: number; h?: number }): Buffer {
+  const w = band?.w ?? 300, h = band?.h ?? 200;
   const objs = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
     (() => {
-      const s = `BT /F1 18 Tf 20 100 Td (${text}) Tj ET`;
+      const fill = band ? `${band.rgb.map((c) => (c / 255).toFixed(3)).join(" ")} rg 0 ${h - h / 4} ${w} ${h / 4} re f 0 g ` : "";
+      const s = `${fill}BT /F1 18 Tf 20 ${band ? h / 2 : 100} Td (${text}) Tj ET`;
       return `<< /Length ${s.length} >>\nstream\n${s}\nendstream`;
     })(),
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",

@@ -11,6 +11,7 @@ import {
   MAX_INLINE_BYTES,
   MAX_JSON_FRAME,
   MAX_META_CHARS,
+  MAX_CLIP_HEAD,
   MAX_NAME_CHARS,
   MAX_ROOM_TITLE_CHARS,
   parseClipFrame,
@@ -67,11 +68,11 @@ describe("binary frames", () => {
     expect(splitFrame(rawFrame(0, new Uint8Array(0)))).toBeNull();
     expect(splitFrame(rawFrame(1, utf8("{")))).toBeNull();
     expect(splitFrame(headOnly("{}"))).toEqual({ head: {}, body: new Uint8Array(0) }); // 2: the smallest that can be
-    const big = utf8(JSON.stringify({ t: "clip", pad: "x".repeat(8200) }));
-    expect(splitFrame(rawFrame(big.byteLength, big))).toBeNull(); // over 8192
-    const justFits = utf8(JSON.stringify({ pad: "x".repeat(8192 - 10) }));
-    expect(justFits.byteLength).toBe(8192);
-    expect(splitFrame(rawFrame(8192, justFits))).not.toBeNull();
+    const big = utf8(JSON.stringify({ t: "clip", pad: "x".repeat(MAX_CLIP_HEAD) }));
+    expect(splitFrame(rawFrame(big.byteLength, big))).toBeNull(); // over MAX_CLIP_HEAD
+    const justFits = utf8(JSON.stringify({ pad: "x".repeat(MAX_CLIP_HEAD - 10) }));
+    expect(justFits.byteLength).toBe(MAX_CLIP_HEAD);
+    expect(splitFrame(rawFrame(MAX_CLIP_HEAD, justFits))).not.toBeNull();
     expect(splitFrame(rawFrame(40, utf8('{"t":"clip"}')))).toBeNull(); // says 40, has 12
     expect(splitFrame(rawFrame(0xffffffff, utf8("{}")))).toBeNull();
   });

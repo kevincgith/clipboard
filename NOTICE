@@ -30,3 +30,10 @@ page's footer, as in the original):
      https://github.com/kevincgith/clipboard.
 
 This term applies to all material in this program authored by Kevin Chan.
+
+
+Third-party code
+
+pdfjs/ holds Mozilla's PDF.js (from the npm package pdfjs-dist), unchanged,
+under the Apache License 2.0: see pdfjs/LICENSE, pdfjs/README.md, and
+pdfjs/wasm/LICENSE_* for the image decoders it includes.

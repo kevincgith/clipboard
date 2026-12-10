@@ -12,7 +12,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
 <!-- One line, used for search results, link previews (og:description) and the card on app.kevinlhc.com. -->
 <meta name="description" content="A clipboard shared across your devices: paste on one and it appears on the others, end-to-end encrypted.">
 <!-- Only this page's own files, inline images, and the room server. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src https://clipboard-api.kevinlhc.com wss://clipboard-api.kevinlhc.com http://localhost:8788 ws://localhost:8788 http://127.0.0.1:8788 ws://127.0.0.1:8788; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://app.kevinlhc.com/clipboard/pdfjs/ http://localhost:8790/pdfjs/ http://127.0.0.1:8790/pdfjs/ http://localhost:8791/pdfjs/ http://127.0.0.1:8791/pdfjs/; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src https://app.kevinlhc.com/clipboard/pdfjs/ http://localhost:8790/pdfjs/ http://127.0.0.1:8790/pdfjs/ http://localhost:8791/pdfjs/ http://127.0.0.1:8791/pdfjs/; connect-src https://clipboard-api.kevinlhc.com wss://clipboard-api.kevinlhc.com http://localhost:8788 ws://localhost:8788 http://127.0.0.1:8788 ws://127.0.0.1:8788; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <!-- ?v=2: the icon changed; a new address makes browsers fetch it again
      instead of showing the one they kept. -->
@@ -389,6 +389,15 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   .clip .txt a.url :is(.h, .p) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .clip .txt a.url .h { font-weight: 600; }
   .clip .file svg.i { width: 26px; height: 26px; color: var(--accent); stroke-width: 1.6; }
+  /* A PDF's first page, in place of the icon: a small page beside its name;
+     in the grid, the top of the page fills the card, its name under it. */
+  .clip .file img.pthumb { flex: none; width: 46px; height: auto; max-height: 64px; object-fit: cover; object-position: top; border: 1px solid var(--border); border-radius: 4px; background: #fff; }
+  .grid .clip .file.hasthumb { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "t" "n"; padding: 0 0 6px; gap: 2px; overflow: hidden; }
+  .grid .clip .file.hasthumb img.pthumb { grid-area: t; width: 100%; height: 100%; max-height: none; min-height: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 4px; }
+  .grid .clip .file.hasthumb b { -webkit-line-clamp: 1; line-clamp: 1; padding: 0 10px; }
+  .grid .clip .file.hasthumb span { display: none; } /* (its size is on the page's corner) */
+  .grid .clip .file.hasthumb span.psize { display: block; grid-area: t; position: static; align-self: end; justify-self: end; margin: 0 6px 10px 0; color: #fff; }
+  .clip .file.expired img.pthumb { opacity: .45; }
   .clip .file b { display: block; font-weight: 600; word-break: break-word; overflow-wrap: anywhere; }
   .clip .file span { font-size: var(--fs-xs); color: var(--muted); }
   /* Grid view: every clip a small card of one size showing the start of it,
@@ -810,14 +819,14 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   <p>The key encrypts and decrypts everything. The room id only tells the server which room is which; it can't be turned back into the code or the key.</p>
 
   <h3>What's encrypted</h3>
-  <p>Text, pictures, files, file names and types, clip titles, and device names are all encrypted in your browser (AES-256-GCM, a fresh random IV each time) before they're sent. Each piece is tied to its room and to what it is: a clip's details and its contents are sealed to that clip, along with which device sent it. Anything altered on the way, or passed off as something else (one clip's contents as another's, or a clip as someone else's), fails to decrypt and isn't shown.</p>
+  <p>Text, pictures, files, file names and types, a PDF's first-page preview, clip titles, and device names are all encrypted in your browser (AES-256-GCM, a fresh random IV each time) before they're sent. Each piece is tied to its room and to what it is: a clip's details and its contents are sealed to that clip, along with which device sent it. Anything altered on the way, or passed off as something else (one clip's contents as another's, or a clip as someone else's), fails to decrypt and isn't shown.</p>
 
   <h3>What the server can and can't see</h3>
   <ul>
     <li><b>Can see:</b> a room's id, devices' IP addresses, when things are sent, how big they are, and how many devices are in a room.</li>
     <li><b>Can't see:</b> the code, the key, what you send, file names, or device names. It stores and passes on only scrambled data.</li>
     <li><b>The site's owner</b> sees no more than the server does: never a room's code or what's in it.</li>
-    <li>The page loads nothing from other sites and has no analytics or tracking. Its QR code is drawn in your browser, so no QR service sees the link, and scanning one to join reads the camera in your browser too: no picture leaves the device.</li>
+    <li>The page loads nothing from other sites and has no analytics or tracking. Its QR code is drawn in your browser, so no QR service sees the link, and scanning one to join reads the camera in your browser too: no picture leaves the device. To show a PDF's first page, the device sending it draws it with Mozilla's pdf.js, loaded from this same site; the others are sent only the picture, encrypted.</li>
   </ul>
 
   <h3>What it can't protect against</h3>
@@ -827,7 +836,7 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     <li><b>Secret clips</b> are hidden only on screen, so a password isn't on show. They're encrypted like every other clip, no more, and anyone in the room can tap Reveal.</li>
     <li><b>Installed on Android,</b> Clipboard can take what you share to it from other apps. A small service worker keeps it on your device only until you pick a room, then deletes it. It never keeps the page itself, so the page always loads fresh.</li>
     <li><b>Holding back:</b> the server can't change a clip, but it could leave one out, or keep sending one that was deleted.</li>
-    <li><b>The page itself:</b> the encryption is only as trustworthy as this page's code, which is open to read on <a href="https://github.com/kevincgith/clipboard" target="_blank" rel="noopener noreferrer">GitHub</a>.</li>
+    <li><b>The page itself:</b> the encryption is only as trustworthy as this page's code (and the copy of pdf.js beside it), which is open to read on <a href="https://github.com/kevincgith/clipboard" target="_blank" rel="noopener noreferrer">GitHub</a>.</li>
     <li><b>Guessing:</b> someone holding a room's id and its stored data could try every possible code. There are about 95 trillion, and each guess is made deliberately slow, so this takes an enormous amount of computing (centuries for one high-end graphics card), but it isn't impossible for a determined, well-funded attacker.</li>
   </ul>
 
@@ -896,6 +905,10 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
   const MAX_IMAGE_SIDE = 2560;
   const FOLD_CHARS = 1000, FOLD_LINES = 10;
   const SITE = "app.kevinlhc.com/clipboard";
+  // pdf.js (pdfjs/README.md), served from here: loaded only to draw a PDF's
+  // first page as it's sent. The picture, at most THUMB_CHARS of base64,
+  // goes in the file's meta (worker/src/model.ts: MAX_META_CHARS).
+  const PDFJS = "pdfjs/", PDFJS_V = "6.5.438", THUMB_CHARS = 20000, THUMB_MS = 20000;
 
   const $ = id => document.getElementById(id);
   const homeEl = $("home"), roomEl = $("room"), clipsEl = $("clips"), emptyEl = $("empty"), textEl = $("text");
@@ -1198,9 +1211,16 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     }
     // `expired`: a big file whose body the room deleted after 7 days inactive.
     return { ...base, kind: "file", name: cleanFileName(meta.name), mime: typeof meta.mime === "string" ? meta.mime.slice(0, 100) : "", size: Math.max(0, c.size - SEAL_OVERHEAD),
-      original: meta.original === true, expired: c.size === 0 };
+      original: meta.original === true, expired: c.size === 0, ...thumbOf(meta) };
   }
   const forgetUrl = c => { if (c?.url) URL.revokeObjectURL(c.url); };
+  // A PDF's first page, as its sender drew it (see pdfThumb): a picture, as
+  // a data: URL (nothing to let go of).
+  function thumbOf(m) {
+    if (typeof m.thumb !== "string" || m.thumb.length > THUMB_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(m.thumb) || !["image/webp", "image/jpeg"].includes(m.tmime)) return {};
+    const dim = n => (Number.isInteger(n) && n > 0 && n <= 1000 ? n : 0);
+    return { thumb: `data:${m.tmime};base64,${m.thumb}`, tw: dim(m.tw), th: dim(m.th) };
+  }
   // A clip's title: one line, no control characters or text-direction marks.
   const cleanTitle = s => typeof s === "string" ? tidy(s).slice(0, MAX_TITLE_CHARS) : "";
   // A room's link: its code, and its name (if it has one) so the link says
@@ -1898,12 +1918,64 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
     if (n && stillThere(r, n)) { toast(name ? `"${name}" is already in the room.` : "That's already in the room."); return null; }
     return key;
   }
-  // (`bytes`: the file's, when they've been read already.)
+  // (`bytes`: the file's, when they've been read already.) A PDF goes with
+  // a picture of its first page, when this device can draw one.
   const fileItem = async (f, extra = {}, bytes = null) => {
     const name = cleanFileName(f.name || extra.name), mime = f.type || "";
-    return { nonce: nonce(), meta: { k: "file", name, mime, ...(extra.original && { original: true }) }, bytes: bytes || await readFile(f), inline: false,
-      preview: { kind: "file", name, mime, size: f.size, ...(extra.original && { original: true }) } };
+    bytes ||= await readFile(f);
+    const t = !extra.original && isPdf({ mime, name }) ? await pdfThumb(bytes) : null;
+    return { nonce: nonce(), meta: { k: "file", name, mime, ...(extra.original && { original: true }), ...(t && { thumb: t.b64, tmime: t.mime, tw: t.w, th: t.h }) }, bytes, inline: false,
+      preview: { kind: "file", name, mime, size: f.size, ...(extra.original && { original: true }), ...(t && { thumb: t.url, tw: t.w, th: t.h }) } };
   };
+  // ---------- a PDF's first page ----------
+  // Drawn here, on the device sending it, by pdf.js, which is fetched (from
+  // this site) the first time it's needed. The other devices are sent the
+  // picture, sealed like the rest of the clip's details, and never open the
+  // PDF to show it. Anything that goes wrong (no pdf.js, a PDF it can't
+  // read, a password, too slow): the PDF goes without one, as before.
+  let pdfjsLoading = null;
+  function pdfjs() {
+    const at = p => new URL(PDFJS + p, location.href).href;
+    pdfjsLoading ??= import(at(`pdf.min.mjs?v=${PDFJS_V}`)).then(lib => {
+      lib.GlobalWorkerOptions.workerSrc = at(`pdf.worker.min.mjs?v=${PDFJS_V}`);
+      return { lib, cMapUrl: at("cmaps/"), standardFontDataUrl: at("standard_fonts/"), wasmUrl: at("wasm/") };
+    });
+    return pdfjsLoading.catch(e => { pdfjsLoading = null; throw e; });
+  }
+  async function pdfThumb(bytes) {
+    let task = null, timer;
+    const draw = async () => {
+      const { lib, ...urls } = await pdfjs();
+      // (A copy: pdf.js hands the bytes it's given over to its worker.)
+      task = lib.getDocument({ data: bytes.slice(), ...urls, cMapPacked: true, enableXfa: false, verbosity: 0 });
+      const page = await (await task.promise).getPage(1);
+      const one = page.getViewport({ scale: 1 });
+      if (!(one.width > 0 && one.height > 0)) return null;
+      // As big as a grid card on a sharp screen, at most; a tall page is cut
+      // to 1.5 times its width (the top is what shows).
+      for (const w of [400, 300, 220]) {
+        const viewport = page.getViewport({ scale: w / one.width });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.min(Math.round(viewport.height), Math.round(w * 1.5));
+        await page.render({ canvas, viewport, background: "#ffffff" }).promise;
+        for (const q of [0.75, 0.6, 0.45]) {
+          for (const type of ["image/webp", "image/jpeg"]) {
+            const blob = await new Promise(ok => canvas.toBlob(ok, type, q));
+            if (!blob || blob.type !== type) continue; // (no WebP here: JPEG)
+            const b = b64(new Uint8Array(await blob.arrayBuffer()));
+            if (b.length <= THUMB_CHARS) return { b64: b, mime: type, w: canvas.width, h: canvas.height, url: `data:${type};base64,${b}` };
+            break;
+          }
+        }
+      }
+      return null;
+    };
+    try {
+      return await Promise.race([draw(), new Promise(ok => { timer = setTimeout(() => ok(null), THUMB_MS); })]);
+    } catch { return null; }
+    finally { clearTimeout(timer); task?.destroy().catch(() => {}); }
+  }
   // A picture is shown in the room. If it had to be made smaller to show,
   // the full-size original goes too, as a file (first, and hidden: the
   // picture links to it). A picture the browser can't open goes as a file.
@@ -3142,7 +3214,16 @@ section 7(b): copies must keep the visible "Made by Kevin Chan" credit (see NOTI
       if (c.expired) note.title = "Files over 5 MB are deleted once the room has been inactive for 7 days (no one opening it or sending to it). Everything else stays as long as the room.";
       const fn = el("b", "", c.name); fn.title = c.name; info.append(fn); // (its name as sent: always here)
       info.append(note);
-      box.append(icon("file"), info);
+      // A PDF's first page, when its sender drew one; otherwise an icon.
+      if (c.thumb) {
+        const t = el("img", "pthumb");
+        t.src = c.thumb;
+        t.alt = ""; // (its name is beside it)
+        if (c.tw && c.th) { t.width = c.tw; t.height = c.th; }
+        box.classList.add("hasthumb");
+        box.append(t, info);
+        box.append(el("span", "psize", fmtBytes(c.size))); // (in the grid, on the page's corner, as on a picture)
+      } else box.append(icon("file"), info);
       body.append(box);
       if (isPdf(c) && !c.expired) {
         // (A tap on the PDF opens it, as View does: on a narrow card, View isn't shown.)
